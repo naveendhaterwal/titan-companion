@@ -11,3 +11,4 @@ playwright-report
 apps/web/demo-videos/raw
 apps/web/.models
 .next-*
+clone-reference/

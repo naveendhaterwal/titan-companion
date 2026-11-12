@@ -3,8 +3,8 @@
   "configurations": [
     {
       "name": "web",
-      "runtimeExecutable": "/Users/flexer/.local/share/fnm/node-versions/v22.22.1/installation/bin/node",
-      "runtimeArgs": ["apps/web/node_modules/next/dist/bin/next", "dev", "apps/web", "--port", "3200"],
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": ["--filter", "@companion/web", "dev"],
       "port": 3200
     }
   ]

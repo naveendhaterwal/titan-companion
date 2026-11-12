@@ -51,6 +51,7 @@ test("browser bridge refuses tools outside the read-only allow-list", async ({ r
 test("the pet persists across client-side navigation", async ({ page }) => {
   await page.goto("/titan/swap");
   await page.getByTestId("companion-pet").evaluate((node) => ((window as any).__pet = node));
+  await page.getByRole("button", { name: "More" }).click();
   await el(page, "titan-nav-limit").click();
   await expect(page).toHaveURL(/\/titan\/limit$/);
   await el(page, "titan-nav-swap").click();
