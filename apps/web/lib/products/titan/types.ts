@@ -6,6 +6,14 @@ export interface Token {
   icon: string;
   usdPrice: number;
   balance: number;
+  /** Snapshot 24h price change in percent (e.g. -3.21). Hardcoded, never fetched. */
+  change24h?: number;
+  /** Snapshot market cap in USD, when the captured fixture had one. */
+  marketCap?: number;
+  /** Shown with a verified tick in token lists. */
+  verified?: boolean;
+  /** true when `mint` is a `demo-<SYMBOL>` placeholder because the real mint was not in the captured fixtures. */
+  demoMint?: boolean;
 }
 
 export type DartMode = "auto" | "only" | "off";
