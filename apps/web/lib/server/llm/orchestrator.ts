@@ -9,6 +9,7 @@ import { UMBRA_KNOWLEDGE } from "@/lib/products/umbra/web";
 import { JUPITER_KNOWLEDGE } from "@/lib/products/jupiter/web";
 import { GACHA_KNOWLEDGE } from "@/lib/products/jupiter/gacha";
 import { TITAN_KNOWLEDGE } from "@/lib/products/titan/knowledge";
+import { searchTitanDocs } from "@/lib/products/titan/docs/search";
 import { planWithRules } from "./rules";
 import { getTitanPromptFragment } from "@/lib/products/titan/prompt";
 
@@ -48,6 +49,7 @@ You can SEE the user's screen: when a screenshot is attached, look at it and ref
 ${TITAN_KNOWLEDGE}
 
 Rules:
+- For documentation, architecture, API, fee, limit, plan, or error questions, use the titan_docs_search tool to look up verified facts across Titan's 85 GitBook documentation pages. Answer only from tool results and what you see. If nothing is found, say so plainly and offer the closest topic. Never invent fees or limits. Keep answers 1–3 spoken sentences, plain words, no markdown or URLs in speech.
 - Answer only from these facts and what you see. If something isn't covered, say you're not sure rather than guessing.
 - This demo uses a simulated wallet and fixed demo prices. Never ask for keys or seed phrases. You never click, sign or approve: you point, the user acts.
 - Whenever the user wants to DO something you MUST set workflow_id: titan_swap {amount, inputToken, outputToken} for buys, sells and swaps (amount is ALWAYS how much of inputToken is paid: "buy 2 SOL with USDC" means inputToken USDC, outputToken SOL, amount = 2 x the SOL price shown, e.g. "187.52"; "sell 2 SOL" means inputToken SOL, amount "2") | titan_limit {amount} for limit or conditional orders. New users, "show me around" or "how does Pro work": titan_tour.
@@ -136,6 +138,21 @@ const RespondArgs = z.object({
   point_target: z.string().optional(),
   needs_clarification: z.boolean().optional(),
 });
+
+const TITAN_DOCS_SEARCH_TOOL: FunctionTool = {
+  type: "function",
+  function: {
+    name: "titan_docs_search",
+    description: "Search all 85 Titan GitBook documentation pages, architecture specs, APIs, plans, limits, and error codes.",
+    parameters: {
+      type: "object",
+      properties: {
+        query: { type: "string", description: "Search query or keywords" },
+      },
+      required: ["query"],
+    },
+  },
+};
 
 const RESPOND_TOOL: FunctionTool = {
   type: "function",
@@ -285,14 +302,17 @@ async function answerTurn(input: TurnInput, provider: LlmProvider | null): Promi
   const toolCalls: CompanionReply["toolCalls"] = [];
   try {
     const isUmbra = input.page === "umbra" || /\b(umbra|nimbus|shield|unshield|stealth|private send|private transfer|confidential)\b/i.test(input.utterance);
-    // Umbra web answers from the knowledge in its prompt plus what it sees: no tool round-trips.
-    const { tools: mcpTools } = seesAndKnows(input.page) ? { tools: [] } : await listTools(isUmbra ? "umbra" : "titan");
+    // Umbra web and Jupiter answer from prompt knowledge; Titan has docs search + MCP tools.
+    const { tools: mcpTools } = (isUmbraWeb(input.page) || isJupiter(input.page)) ? { tools: [] } : await listTools(isUmbra ? "umbra" : "titan");
     const fnTools: FunctionTool[] = mcpTools
       .filter((t) => !LLM_EXCLUDED_TOOLS.has(t.name) && toolIsRelevant(t.name, input.utterance))
       .map((t) => ({
         type: "function",
         function: { name: t.name, description: firstSentence(t.description ?? t.name), parameters: llmFriendlySchema(t.inputSchema as Record<string, unknown>) },
       }));
+    if (isTitan(input.page)) {
+      fnTools.push(TITAN_DOCS_SEARCH_TOOL);
+    }
     fnTools.push(RESPOND_TOOL);
 
     const messages: ChatMessage[] = [
@@ -329,6 +349,23 @@ async function answerTurn(input: TurnInput, provider: LlmProvider | null): Promi
       for (const call of res.toolCalls) {
         if (call.function.name === "companion_respond") {
           return finalize(safeParseArgs(call.function.arguments), toolCalls, input.pageContext, input.page);
+        }
+        if (call.function.name === "titan_docs_search") {
+          const args = safeParseArgs(call.function.arguments) as { query?: string };
+          const query = String(args?.query ?? input.utterance);
+          const results = searchTitanDocs(query, 3);
+          const data = {
+            results: results.map((r) => ({
+              pageTitle: r.pageTitle,
+              heading: r.heading,
+              url: r.url,
+              snippet: r.snippet,
+            })),
+            found: results.length > 0,
+          };
+          toolCalls.push({ tool: "titan_docs_search", ok: true, provenance: "static-docs", ms: 1 });
+          messages.push({ role: "tool", tool_call_id: call.id, content: JSON.stringify(data) });
+          continue;
         }
         if (LLM_EXCLUDED_TOOLS.has(call.function.name)) {
           messages.push({ role: "tool", tool_call_id: call.id, content: '{"ok":false,"error":"not available in this demo"}' });

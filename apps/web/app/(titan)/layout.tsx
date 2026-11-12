@@ -23,8 +23,20 @@ export default function TitanLayout({ children }: { children: React.ReactNode })
         {/* Top Header */}
         <TitanHeader />
 
-        {/* Live Marquee Ticker Bar */}
-        <HideOn prefixes={["/titan/rewards", "/titan/pro"]}>
+        {/* Live Marquee Ticker Bar (shown only on Swap/Spot/Limit) */}
+        <HideOn
+          prefixes={[
+            "/titan/rewards",
+            "/titan/pro",
+            "/titan/profile",
+            "/titan/leaderboard",
+            "/titan/forge",
+            "/titan/learn",
+            "/titan/knowledge",
+            "/titan/demo",
+            "/titan/docs",
+          ]}
+        >
           <TitanTickerBar />
         </HideOn>
 

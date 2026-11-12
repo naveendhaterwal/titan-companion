@@ -5,6 +5,7 @@ import type { CompanionReply } from "@/lib/companion/actions";
 import { matchUmbraRules } from "@/lib/products/umbra/rules";
 import { getUmbraAppState } from "@/lib/products/umbra/state";
 import { matchFaqTopic, type FaqTopic } from "@companion/titan-mcp";
+import { searchTitanDocs } from "@/lib/products/titan/docs/search";
 import { TITAN_GITBOOK_DOCS } from "@/lib/products/titan/gitbook-content";
 
 /** Where the pet points while answering each common question (all tagged on the swap page). */
@@ -50,41 +51,26 @@ export async function planWithRules(utterance: string, ctx: Ctx): Promise<Compan
   return { ...reply, needsClarification: reply.needsClarification ?? false, toolCalls: calls, engine: "rules" };
 }
 
-function matchDocsQuestion(text: string): { speech: string; sectionId: string } | null {
+function matchDocsQuestion(text: string): { speech: string; url?: string } | null {
+  const matches = searchTitanDocs(text, 1);
+  if (matches.length > 0 && matches[0]) {
+    const m = matches[0];
+    return {
+      speech: m.snippet,
+      url: m.url,
+    };
+  }
+
   const t = text.toLowerCase().trim();
   for (const [key, section] of Object.entries(TITAN_GITBOOK_DOCS)) {
     for (const q of section.suggestedQuestions) {
       if (t.includes(q.toLowerCase()) || q.toLowerCase().includes(t)) {
         return {
           speech: `${section.summary} ${section.content.overview.slice(0, 240)}...`,
-          sectionId: key,
+          url: `/titan/docs/${key}`,
         };
       }
     }
-  }
-  if (/\b(argos|convex optimization|continuous optimization)\b/i.test(t)) {
-    const s = TITAN_GITBOOK_DOCS["argos-algorithm"];
-    if (s) return { speech: `${s.summary} ${s.content.overview}`, sectionId: "argos-algorithm" };
-  }
-  if (/\b(dart|dynamic automated routing|dynamic allocation)\b/i.test(t)) {
-    const s = TITAN_GITBOOK_DOCS["dart-routing"];
-    if (s) return { speech: `${s.summary} ${s.content.overview}`, sectionId: "dart-routing" };
-  }
-  if (/\b(api|rest api|quote endpoint|swap endpoint)\b/i.test(t)) {
-    const s = TITAN_GITBOOK_DOCS["api-overview"];
-    if (s) return { speech: `${s.summary} ${s.content.overview}`, sectionId: "api-overview" };
-  }
-  if (/\b(sdk|typescript sdk|npm install)\b/i.test(t)) {
-    const s = TITAN_GITBOOK_DOCS["sdk"];
-    if (s) return { speech: `${s.summary} ${s.content.overview}`, sectionId: "sdk" };
-  }
-  if (/\b(private swap|nozomi|mev protection|sandwich protection)\b/i.test(t)) {
-    const s = TITAN_GITBOOK_DOCS["private-swaps"];
-    if (s) return { speech: `${s.summary} ${s.content.overview}`, sectionId: "private-swaps" };
-  }
-  if (/\b(gitbook|documentation|docs|guide)\b/i.test(t)) {
-    const s = TITAN_GITBOOK_DOCS["welcome"];
-    if (s) return { speech: `${s.summary} You can explore all Titan documentation, Argos math, and developer APIs in the GitBook docs tab.`, sectionId: "welcome" };
   }
   return null;
 }

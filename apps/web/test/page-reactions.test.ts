@@ -20,6 +20,9 @@ describe("pet page reactions", () => {
     expect(respondTo({ id: "titan-swap-review", kind: "click" })?.reaction).toBe("hearts");
     expect(respondTo({ id: "titan-swap-sign", kind: "click" })?.quip).toMatch(/wallet, not me/);
     expect(respondTo({ id: "titan-nav-limit", kind: "click" })).toMatchObject({ reaction: "hop", visit: false });
+    expect(respondTo({ id: "titan-embedded-create", kind: "click" })).toMatchObject({ reaction: "clap", visit: true });
+    expect(respondTo({ id: "titan-dca-submit", kind: "click" })).toMatchObject({ reaction: "cheer", visit: true });
+    expect(respondTo({ id: "titan-forge-confirm", kind: "click" })).toMatchObject({ reaction: "cheer", visit: true });
   });
 
   it("warns on high slippage and ignores unknown controls", () => {

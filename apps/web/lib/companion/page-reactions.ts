@@ -136,6 +136,22 @@ export function respondTo(e: PageEvent): PetResponse | null {
       return { reaction: "hi", visit: true };
     case "titan-connect-wallet":
       return { reaction: "wave", visit: false };
+    case "titan-embedded-create":
+      return { reaction: "clap", quip: "Embedded wallet created!", visit: true };
+    case "titan-embedded-connect":
+      return { reaction: "wave", quip: "Connect your wallet first", visit: true };
+    case "titan-dca-submit":
+      return { reaction: "cheer", quip: "DCA order placed! ⏱️", visit: true };
+    case "titan-slice-submit":
+      return { reaction: "cheer", quip: "Slice schedule submitted! 🍕", visit: true };
+    case "titan-conditional-submit":
+      return { reaction: "cheer", quip: "Trigger order armed! 🎯", visit: true };
+    case "titan-forge-cleanup-button":
+      return { reaction: "hearts", quip: "Let's clean that wallet up!", visit: true };
+    case "titan-forge-confirm":
+      return { reaction: "cheer", quip: "Rent reclaimed! 🪙", visit: true };
+    case "titan-forge-select-all":
+      return { reaction: "clap", quip: "Selected all accounts", visit: true };
     case "umb-create-account":
       return { reaction: "hearts", quip: "Welcome to Umbra!", visit: true };
     case "umb-register":
