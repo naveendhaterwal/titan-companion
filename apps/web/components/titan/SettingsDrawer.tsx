@@ -1,8 +1,44 @@
 "use client";
 
-import { X, ShieldCheck, Zap, AlertTriangle } from "lucide-react";
-import { useTitan } from "@/lib/products/titan/state";
-import type { DartMode, FeeMethod, PriorityTier } from "@/lib/products/titan/types";
+import { useEffect } from "react";
+import { X, AlertTriangle, Sparkles, Check } from "lucide-react";
+import { useTitan, AUTO_MEV_TIP_SOL, AUTO_PRIORITY_FEE_SOL } from "@/lib/products/titan/state";
+import { TITAN_AMMS } from "@/lib/products/titan/mock-quotes";
+import type { FeeMethod } from "@/lib/products/titan/types";
+
+/*
+ * Swap settings, per docs getting-started/quickstart-1:
+ *  - Prime vs Manual Mode (Prime tunes slippage + landing automatically, 0 fees, sandwich protection)
+ *  - Manual: Max Slippage for Base Tokens and for Stable/LST pairs
+ *  - Transaction Fee Method: Priority Fees or MEV Protect, each Auto (with a max cap) or Custom (exact fee)
+ *  - AMM Exclusion
+ * Changes feed the simulated quote (minimum received, fees, route).
+ */
+
+const BASE_PRESETS = [10, 50, 100]; // 0.1%, 0.5%, 1%
+const STABLE_PRESETS = [1, 5, 10]; // 0.01%, 0.05%, 0.1%
+
+function pctInput(bps: number, set: (bps: number) => void, companion: string, max: number) {
+  return (
+    <div className="relative w-24">
+      <input
+        type="number"
+        data-companion={companion}
+        aria-label="Custom slippage percent"
+        value={bps / 100}
+        step="0.01"
+        min="0"
+        max={max}
+        onChange={(e) => {
+          const val = parseFloat(e.target.value);
+          if (!isNaN(val) && val >= 0) set(Math.min(Math.round(val * 100), max * 100));
+        }}
+        className="h-9 w-full rounded-full border border-[#33312e] bg-[#151513] pl-3 pr-7 text-right text-sm text-white outline-none focus:border-[#f2d363]"
+      />
+      <span className="pointer-events-none absolute right-3 top-2 text-sm text-[#a8a69f]">%</span>
+    </div>
+  );
+}
 
 export function SettingsDrawer() {
   const {
@@ -10,281 +46,226 @@ export function SettingsDrawer() {
     setSettingsOpen,
     prime,
     setPrime,
-    dart,
-    setDart,
     slippageSettings,
     setBaseSlippageBps,
     setStableSlippageBps,
     setFeeMethod,
-    setPriorityTier,
+    txFees,
+    setTxFee,
+    excludedAmms,
+    toggleExcludedAmm,
+    activeSlippageBps,
+    quote,
+    outputToken,
   } = useTitan();
+
+  useEffect(() => {
+    if (!settingsOpen) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setSettingsOpen(false);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [settingsOpen, setSettingsOpen]);
 
   if (!settingsOpen) return null;
 
-  const basePresets = [10, 50, 100]; // 0.1%, 0.5%, 1.0%
-  const stablePresets = [5, 10, 50]; // 0.05%, 0.1%, 0.5%
-  const priorityTiers: PriorityTier[] = ["auto", "high", "turbo", "custom"];
+  const method = slippageSettings.feeMethod;
+  const fee = txFees[method];
+  const autoFee = method === "mev" ? AUTO_MEV_TIP_SOL : AUTO_PRIORITY_FEE_SOL;
+
+  const chip = (active: boolean, label: string, onClick: () => void, key?: string) => (
+    <button
+      key={key ?? label}
+      type="button"
+      onClick={onClick}
+      className={`h-9 flex-1 rounded-full border text-sm font-medium transition-colors ${
+        active ? "border-[#f2d363] bg-[#262113] text-[#f2d363]" : "border-[#33312e] bg-[#151513] text-[#c2c1bc] hover:text-white"
+      }`}
+    >
+      {label}
+    </button>
+  );
 
   return (
     <div
-      onClick={(e) => {
-        if (e.target === e.currentTarget) setSettingsOpen(false);
-      }}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+      onMouseDown={(e) => e.target === e.currentTarget && setSettingsOpen(false)}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-[2px]"
     >
-      <div className="w-full max-w-md rounded-2xl border border-white/10 bg-[#151513] p-5 shadow-2xl animate-in fade-in zoom-in-95 duration-150">
-        {/* Header */}
-        <div className="flex items-center justify-between pb-3 border-b border-white/[0.08]">
-          <div className="flex items-center gap-2">
-            <h3 className="font-display font-semibold text-white">Swap Settings</h3>
-            <span className="rounded bg-[#f2d363]/10 px-2 py-0.5 text-[10px] font-mono text-[#f2d363] border border-[#f2d363]/20">
-              Titan Protocol
-            </span>
-          </div>
+      <div role="dialog" aria-label="Swap settings" className="w-full max-w-[480px] rounded-2xl border border-[#33312e] bg-[#151513] p-5 shadow-2xl">
+        <div className="flex items-center justify-between">
+          <h3 className="text-lg font-medium text-white">Settings</h3>
           <button
             type="button"
+            aria-label="Close"
             data-companion="titan-settings-close"
             onClick={() => setSettingsOpen(false)}
-            className="rounded-full p-1 text-[#a8a69f] hover:text-white hover:bg-white/[0.05] transition-colors cursor-pointer"
+            className="rounded-full p-1.5 text-[#a8a69f] hover:bg-white/5 hover:text-white"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="mt-4 space-y-5 max-h-[75vh] overflow-y-auto pr-1">
-          {/* Prime Mode Toggle Card */}
-          <div className="rounded-xl border border-white/[0.06] bg-[#20201d] p-3.5">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#262113] text-[#f2d363] border border-[#f2d363]/30">
-                  <ShieldCheck className="h-4 w-4" />
-                </div>
-                <div>
-                  <h4 className="text-xs font-semibold text-white">Prime Mode</h4>
-                  <p className="text-[11px] text-[#a8a69f]">
-                    Zero Titan fees, automated slippage & sandwich protection
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                data-companion="titan-prime-toggle"
-                onClick={() => setPrime(!prime)}
-                className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
-                  prime ? "bg-[#f2d363]" : "bg-[#33312e]"
-                }`}
-              >
-                <span
-                  className={`inline-block h-4 w-4 transform rounded-full bg-[#100e0a] transition-transform ${
-                    prime ? "translate-x-6" : "translate-x-1"
-                  }`}
-                />
-              </button>
-            </div>
-            {prime && (
-              <div className="mt-2 text-[10px] text-[#00d692] flex items-center gap-1 font-mono">
-                <span className="h-1.5 w-1.5 rounded-full bg-[#00d692]" />
-                Titan protocol fee: 0.00% • Jito anti-sandwich bundle active
-              </div>
-            )}
-          </div>
-
-          {/* DART Routing Mode */}
-          <div className="rounded-xl border border-white/[0.06] bg-[#20201d] p-3.5">
-            <div className="flex items-center justify-between mb-2">
-              <label className="text-xs font-semibold text-white">DART Routing Mode</label>
-              <span className="text-[10px] font-mono text-[#a8a69f]">Dynamic Allocation & Real Time</span>
-            </div>
-            <div
-              data-companion="titan-dart-selector"
-              className="grid grid-cols-3 gap-2"
-            >
-              {(["auto", "only", "off"] as DartMode[]).map((mode) => (
-                <button
-                  key={mode}
-                  type="button"
-                  onClick={() => setDart(mode)}
-                  className={`rounded-lg py-1.5 text-center text-xs font-medium capitalize transition-all border ${
-                    dart === mode
-                      ? "border-[#f2d363] bg-[#262113] text-[#f2d363]"
-                      : "border-white/[0.06] bg-[#151513] text-[#a8a69f] hover:text-white"
-                  }`}
-                >
-                  <span className="flex items-center justify-center gap-1.5">
-                    {mode === "auto" && <span className="h-1.5 w-1.5 rounded-full bg-[#00d692]" />}
-                    {mode}
-                  </span>
-                </button>
-              ))}
-            </div>
-            <p className="mt-2 text-[10px] text-[#78766d]">
-              {dart === "auto" && "Recommended: Argos solves off-chain, DART re-splits on-chain at execution."}
-              {dart === "only" && "Enforces strict DART-eligible execution only."}
-              {dart === "off" && "Bypasses DART on-chain re-split; standard single-venue route."}
-            </p>
-          </div>
-
-          {/* Max Slippage: Base Tokens */}
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <label className="text-xs font-medium text-white">
-                Max Slippage (Base Tokens)
-              </label>
-              <span className="font-mono text-xs text-[#f2d363]">
-                {(slippageSettings.baseBps / 100).toFixed(2)}%
-              </span>
-            </div>
-            <div className="flex items-center gap-2">
-              {basePresets.map((bps) => (
-                <button
-                  key={bps}
-                  type="button"
-                  onClick={() => setBaseSlippageBps(bps)}
-                  className={`flex-1 rounded-lg py-1.5 text-xs font-mono transition-all border ${
-                    slippageSettings.baseBps === bps
-                      ? "border-[#f2d363] bg-[#262113] text-[#f2d363]"
-                      : "border-white/[0.06] bg-[#20201d] text-[#a8a69f] hover:text-white"
-                  }`}
-                >
-                  {(bps / 100).toFixed(1)}%
-                </button>
-              ))}
-              <div className="relative flex-1">
-                <input
-                  type="number"
-                  data-companion="titan-slippage-base-input"
-                  value={slippageSettings.baseBps / 100}
-                  onChange={(e) => {
-                    const val = parseFloat(e.target.value);
-                    if (!isNaN(val) && val >= 0) setBaseSlippageBps(Math.round(val * 100));
-                  }}
-                  step="0.1"
-                  min="0.01"
-                  max="10"
-                  className="w-full rounded-lg border border-white/[0.08] bg-[#20201d] px-2.5 py-1.5 text-right font-mono text-xs text-white focus:border-[#f2d363] focus:outline-none"
-                  placeholder="Custom"
-                />
-                <span className="absolute right-2 top-1.5 text-xs text-[#78766d] pointer-events-none">%</span>
-              </div>
-            </div>
-            {slippageSettings.baseBps > 200 && (
-              <p className="flex items-center gap-1 text-[10px] text-amber-400">
-                <AlertTriangle className="h-3 w-3" /> High slippage may result in unfavorable execution.
-              </p>
-            )}
-          </div>
-
-          {/* Max Slippage: Stable/LST */}
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <label className="text-xs font-medium text-white">
-                Max Slippage (Stable / LST)
-              </label>
-              <span className="font-mono text-xs text-[#f2d363]">
-                {(slippageSettings.stableBps / 100).toFixed(2)}%
-              </span>
-            </div>
-            <div className="flex items-center gap-2">
-              {stablePresets.map((bps) => (
-                <button
-                  key={bps}
-                  type="button"
-                  onClick={() => setStableSlippageBps(bps)}
-                  className={`flex-1 rounded-lg py-1.5 text-xs font-mono transition-all border ${
-                    slippageSettings.stableBps === bps
-                      ? "border-[#f2d363] bg-[#262113] text-[#f2d363]"
-                      : "border-white/[0.06] bg-[#20201d] text-[#a8a69f] hover:text-white"
-                  }`}
-                >
-                  {(bps / 100).toFixed(2)}%
-                </button>
-              ))}
-              <div className="relative flex-1">
-                <input
-                  type="number"
-                  data-companion="titan-slippage-stable-input"
-                  value={slippageSettings.stableBps / 100}
-                  onChange={(e) => {
-                    const val = parseFloat(e.target.value);
-                    if (!isNaN(val) && val >= 0) setStableSlippageBps(Math.round(val * 100));
-                  }}
-                  step="0.05"
-                  min="0.01"
-                  max="5"
-                  className="w-full rounded-lg border border-white/[0.08] bg-[#20201d] px-2.5 py-1.5 text-right font-mono text-xs text-white focus:border-[#f2d363] focus:outline-none"
-                  placeholder="Custom"
-                />
-                <span className="absolute right-2 top-1.5 text-xs text-[#78766d] pointer-events-none">%</span>
-              </div>
-            </div>
-          </div>
-
-          {/* Fee Method */}
-          <div className="space-y-2">
-            <label className="text-xs font-medium text-white">Transaction Fee Method</label>
-            <div
-              data-companion="titan-priority-fee-toggle"
-              className="grid grid-cols-2 gap-2"
-            >
-              <button
-                type="button"
-                onClick={() => setFeeMethod("priority")}
-                className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-medium border transition-all ${
-                  slippageSettings.feeMethod === "priority"
-                    ? "border-[#f2d363] bg-[#262113] text-[#f2d363]"
-                    : "border-white/[0.06] bg-[#20201d] text-[#a8a69f]"
-                }`}
-              >
-                <Zap className="h-3.5 w-3.5" />
-                <span>Priority Fees</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setFeeMethod("mev")}
-                className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-medium border transition-all ${
-                  slippageSettings.feeMethod === "mev"
-                    ? "border-[#f2d363] bg-[#262113] text-[#f2d363]"
-                    : "border-white/[0.06] bg-[#20201d] text-[#a8a69f]"
-                }`}
-              >
-                <ShieldCheck className="h-3.5 w-3.5" />
-                <span>MEV Protect</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Priority Tiers */}
-          <div className="space-y-1.5">
-            <label className="text-xs font-medium text-white">Priority Level</label>
-            <div className="grid grid-cols-4 gap-1.5">
-              {priorityTiers.map((tier) => (
-                <button
-                  key={tier}
-                  type="button"
-                  onClick={() => setPriorityTier(tier)}
-                  className={`rounded-lg py-1 text-center font-mono text-xs capitalize border transition-all ${
-                    slippageSettings.priorityTier === tier
-                      ? "border-[#f2d363] bg-[#262113] text-[#f2d363]"
-                      : "border-white/[0.06] bg-[#20201d] text-[#a8a69f]"
-                  }`}
-                >
-                  {tier}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        {/* Done Button */}
-        <div className="mt-5 pt-3 border-t border-white/[0.08]">
+        {/* Prime / Manual */}
+        <div data-companion="titan-prime-toggle" className="mt-4 grid grid-cols-2 gap-1 rounded-full border border-[#33312e] bg-[#20201d] p-1">
           <button
             type="button"
-            onClick={() => setSettingsOpen(false)}
-            className="w-full rounded-xl bg-[#f2d363] py-2 text-center text-xs font-semibold text-[#100e0a] hover:bg-[#ffe175] transition-colors"
+            onClick={() => setPrime(true)}
+            className={`flex h-9 items-center justify-center gap-1.5 rounded-full text-sm font-medium ${
+              prime ? "bg-[#262113] text-[#f2d363]" : "text-[#c2c1bc] hover:text-white"
+            }`}
           >
-            Save Settings
+            <Sparkles className="h-3.5 w-3.5" /> Prime
+          </button>
+          <button
+            type="button"
+            onClick={() => setPrime(false)}
+            className={`h-9 rounded-full text-sm font-medium ${!prime ? "bg-[#2b2927] text-white" : "text-[#c2c1bc] hover:text-white"}`}
+          >
+            Manual
           </button>
         </div>
+
+        <div className="mt-4 max-h-[65vh] space-y-5 overflow-y-auto pr-1">
+          {prime ? (
+            <div className="space-y-3 rounded-2xl border border-[#33312e] bg-[#20201d] p-4 text-sm">
+              <p className="text-[#c2c1bc]">
+                Prime tunes slippage and transaction landing automatically for the best execution, with automatic sandwich
+                protection and zero Titan fees.
+              </p>
+              <ul className="space-y-1.5">
+                {[
+                  `Slippage: auto (now ${(activeSlippageBps / 100).toFixed(2)}%)`,
+                  "Fee method: MEV Protect, auto tip",
+                  "Titan fee: 0%",
+                ].map((t) => (
+                  <li key={t} className="flex items-center gap-2 text-white">
+                    <Check className="h-3.5 w-3.5 text-[#f2d363]" /> {t}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : (
+            <>
+              {/* Max slippage */}
+              <section className="space-y-3">
+                <h4 className="text-sm font-medium text-white">Max Slippage</h4>
+                <div>
+                  <p className="mb-1.5 text-xs text-[#a8a69f]">Base Tokens: any pair that isn't stable/stable or SOL/LST</p>
+                  <div className="flex items-center gap-2">
+                    {BASE_PRESETS.map((b) => chip(slippageSettings.baseBps === b, `${b / 100}%`, () => setBaseSlippageBps(b), `base-${b}`))}
+                    {pctInput(slippageSettings.baseBps, setBaseSlippageBps, "titan-slippage-base-input", 50)}
+                  </div>
+                </div>
+                <div>
+                  <p className="mb-1.5 text-xs text-[#a8a69f]">Stable/LST: stablecoin pairs and SOL/LST pairs</p>
+                  <div className="flex items-center gap-2">
+                    {STABLE_PRESETS.map((b) => chip(slippageSettings.stableBps === b, `${b / 100}%`, () => setStableSlippageBps(b), `stable-${b}`))}
+                    {pctInput(slippageSettings.stableBps, setStableSlippageBps, "titan-slippage-stable-input", 50)}
+                  </div>
+                </div>
+                {(slippageSettings.baseBps > 200 || slippageSettings.stableBps > 100) && (
+                  <p className="flex items-center gap-1.5 text-xs text-[#f2d363]">
+                    <AlertTriangle className="h-3.5 w-3.5" /> High slippage can give a much worse fill. If it's exceeded the trade reverts but the
+                    network fee is still paid.
+                  </p>
+                )}
+              </section>
+
+              {/* Fee method */}
+              <section className="space-y-3">
+                <h4 className="text-sm font-medium text-white">Transaction Fee Method</h4>
+                <div data-companion="titan-priority-fee-toggle" className="flex gap-2">
+                  {(["priority", "mev"] as FeeMethod[]).map((m) =>
+                    chip(method === m, m === "priority" ? "Priority Fees" : "MEV Protect", () => setFeeMethod(m), m),
+                  )}
+                </div>
+                <div className="flex gap-2">
+                  {chip(fee.mode === "auto", "Auto", () => setTxFee(method, { mode: "auto" }), "auto")}
+                  {chip(fee.mode === "custom", "Custom", () => setTxFee(method, { mode: "custom" }), "custom")}
+                </div>
+                {fee.mode === "auto" ? (
+                  <label className="flex items-center justify-between gap-3 text-sm text-[#a8a69f]">
+                    <span>
+                      Max cap <span className="text-xs">(auto suggests ~{autoFee} SOL)</span>
+                    </span>
+                    <span className="relative w-32">
+                      <input
+                        type="number"
+                        data-companion="titan-fee-max-cap"
+                        step="0.0001"
+                        min="0"
+                        value={fee.maxCapSol}
+                        onChange={(e) => {
+                          const v = parseFloat(e.target.value);
+                          if (!isNaN(v) && v >= 0) setTxFee(method, { maxCapSol: v });
+                        }}
+                        className="h-9 w-full rounded-full border border-[#33312e] bg-[#151513] pl-3 pr-10 text-right text-sm text-white outline-none focus:border-[#f2d363]"
+                      />
+                      <span className="pointer-events-none absolute right-3 top-2 text-sm">SOL</span>
+                    </span>
+                  </label>
+                ) : (
+                  <label className="flex items-center justify-between gap-3 text-sm text-[#a8a69f]">
+                    <span>Exact {method === "mev" ? "tip" : "priority fee"}</span>
+                    <span className="relative w-32">
+                      <input
+                        type="number"
+                        data-companion="titan-fee-custom"
+                        step="0.0001"
+                        min="0"
+                        value={fee.customSol}
+                        onChange={(e) => {
+                          const v = parseFloat(e.target.value);
+                          if (!isNaN(v) && v >= 0) setTxFee(method, { customSol: v });
+                        }}
+                        className="h-9 w-full rounded-full border border-[#33312e] bg-[#151513] pl-3 pr-10 text-right text-sm text-white outline-none focus:border-[#f2d363]"
+                      />
+                      <span className="pointer-events-none absolute right-3 top-2 text-sm">SOL</span>
+                    </span>
+                  </label>
+                )}
+                <p className="text-xs text-[#78766d]">Some wallets may enforce a minimum priority fee per transaction.</p>
+              </section>
+
+              {/* AMM exclusion */}
+              <section className="space-y-2">
+                <h4 className="text-sm font-medium text-white">AMM Exclusion</h4>
+                <div className="flex flex-wrap gap-2">
+                  {TITAN_AMMS.map((a) => {
+                    const off = excludedAmms.includes(a);
+                    return (
+                      <button
+                        key={a}
+                        type="button"
+                        aria-pressed={off}
+                        onClick={() => toggleExcludedAmm(a)}
+                        className={`rounded-full border px-3 py-1 text-xs ${
+                          off ? "border-[#f34f6a]/40 bg-[#f34f6a]/10 text-[#f34f6a] line-through" : "border-[#33312e] text-[#c2c1bc] hover:text-white"
+                        }`}
+                      >
+                        {a}
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            </>
+          )}
+
+          {quote && (
+            <p data-companion="titan-settings-min-received" className="rounded-xl bg-[#20201d] px-3 py-2 text-xs text-[#a8a69f]">
+              With these settings: min received <span className="text-white">{quote.minReceived} {outputToken.symbol}</span> at{" "}
+              {(activeSlippageBps / 100).toFixed(2)}% slippage.
+            </p>
+          )}
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setSettingsOpen(false)}
+          className="mt-5 h-11 w-full rounded-full bg-[#f2d363] text-sm font-medium text-[#0d0d0c] hover:bg-[#ffe175]"
+        >
+          Save
+        </button>
       </div>
     </div>
   );

@@ -1,17 +1,36 @@
 "use client";
 
-import { useState } from "react";
-import {
-  Layers,
-  CheckCircle2,
-  AlertTriangle,
-  Clock,
-  Coins,
-  ShieldAlert,
-} from "lucide-react";
-import { useTitan } from "@/lib/products/titan/state";
-import { formatUsd, formatTokenAmount } from "@/lib/products/titan/tokens";
-import type { LimitExpiry, LimitSide } from "@/lib/products/titan/types";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ArrowUpDown, Check, ChevronDown } from "lucide-react";
+import { useTitan, formatLimitPrice } from "@/lib/products/titan/state";
+import { TITAN_TOKENS } from "@/lib/products/titan/tokens";
+import { useGuidedField } from "@/components/companion/CompanionProvider";
+import type { LimitExpiry } from "@/lib/products/titan/types";
+import { PairIcons, TokenIcon } from "./spot/TokenIcon";
+import { FieldBox, PrimaryButton, cleanNumber } from "./spot/ui";
+import { formatAmount } from "./spot/token-meta";
+import { OpenOrders } from "./spot/OpenOrders";
+
+/*
+ * Titan Limit (Beta), inline on the spot page like the live site.
+ * Rules (docs: getting-started/titan-limit-orders): limit orders run on specific pairs,
+ * a buy can't be priced above market (a sell not below), and the order must be worth $10+.
+ */
+
+/** Pairs offered in the selector; only pairs whose tokens exist in TITAN_TOKENS are shown. */
+const LIMIT_PAIRS = ["SOL/USDC", "SOL/USDT", "JitoSOL/SOL", "cbBTC/USDC", "WBTC/USDC", "ETH/USDC", "JUP/USDC", "BONK/USDC", "JLP/USDC"];
+
+const EXPIRIES: { key: LimitExpiry; label: string }[] = [
+  { key: "custom", label: "Custom" },
+  { key: "7d", label: "7D" },
+  { key: "1d", label: "1D" },
+  { key: "1h", label: "1H" },
+  { key: "never", label: "Never" },
+];
+
+function bySymbol(sym: string) {
+  return Object.values(TITAN_TOKENS).find((t) => t.symbol === sym);
+}
 
 export function LimitOrderCard() {
   const {
@@ -24,293 +43,317 @@ export function LimitOrderCard() {
     walletConnected,
     setWalletModalOpen,
     addOrder,
-    showToast,
+    getUserBalance,
   } = useTitan();
 
-  const [orderPlaced, setOrderPlaced] = useState(false);
+  const { baseToken: base, quoteToken: quote, side, marketPrice } = limitOrder;
+  const onPrice = useGuidedField("titan-limit-price-input", limitOrder.limitPrice, (v) => setLimitPrice(cleanNumber(v)));
+  const onQty = useGuidedField("titan-limit-quantity-input", limitOrder.quantity, (v) => setLimitQuantity(cleanNumber(v)));
 
-  const marketPrice = limitOrder.marketPrice;
-  const currentLimitPriceNum = parseFloat(limitOrder.limitPrice) || 0;
-  const priceDiffPct = marketPrice > 0
-    ? (((currentLimitPriceNum - marketPrice) / marketPrice) * 100).toFixed(2)
-    : "0.00";
+  const [pairOpen, setPairOpen] = useState(false);
+  const [qtyInQuote, setQtyInQuote] = useState(false);
+  const [quoteQty, setQuoteQty] = useState("");
+  const [customHours, setCustomHours] = useState("24");
+  const pairRef = useRef<HTMLDivElement>(null);
 
-  const expiries: { key: LimitExpiry; label: string }[] = [
-    { key: "1h", label: "1 Hour" },
-    { key: "1d", label: "1 Day" },
-    { key: "7d", label: "7 Days" },
-    { key: "never", label: "Never" },
-  ];
+  const pairs = useMemo(
+    () => LIMIT_PAIRS.filter((p) => p.split("/").every((s) => bySymbol(s))),
+    [],
+  );
+
+  useEffect(() => {
+    if (!pairOpen) return;
+    const close = (e: MouseEvent) => {
+      if (!pairRef.current?.contains(e.target as Node)) setPairOpen(false);
+    };
+    window.addEventListener("mousedown", close);
+    return () => window.removeEventListener("mousedown", close);
+  }, [pairOpen]);
+
+  const price = parseFloat(limitOrder.limitPrice) || 0;
+  const qty = parseFloat(limitOrder.quantity) || 0;
+  const diffPct = marketPrice > 0 && price > 0 ? ((price - marketPrice) / marketPrice) * 100 : 0;
+  // Buying under market / selling over market is the favourable direction.
+  const favourable = side === "buy" ? diffPct < 0 : diffPct > 0;
+
+  const available = side === "buy" ? getUserBalance(quote.symbol) : getUserBalance(base.symbol);
+  const availableSym = side === "buy" ? quote.symbol : base.symbol;
+  const orderValue = qty * price; // in quote token
+  const deposit = side === "buy" ? orderValue : qty;
+  const insufficient = walletConnected && qty > 0 && deposit > available + 1e-12;
+  const error = limitOrder.validationError ?? (insufficient ? `Insufficient ${availableSym} balance` : undefined);
+  const canPlace = walletConnected && limitOrder.isValid && !insufficient;
+
+  const fillPct = (pct: number) => {
+    if (!walletConnected) {
+      setWalletModalOpen(true);
+      return;
+    }
+    const baseQty = side === "buy" ? (price > 0 ? (available * pct) / price : 0) : available * pct;
+    const v = formatAmount(baseQty, base.decimals > 6 ? 6 : base.decimals);
+    onQty(v);
+    setQuoteQty(formatAmount(baseQty * price, 2));
+  };
+
+  const place = () => {
+    if (!walletConnected) {
+      setWalletModalOpen(true);
+      return;
+    }
+    if (!canPlace) return;
+    const expiryLabel = limitOrder.expiry === "custom" ? `${customHours}h` : EXPIRIES.find((e) => e.key === limitOrder.expiry)?.label;
+    addOrder({
+      kind: "limit",
+      pair: `${base.symbol}/${quote.symbol}`,
+      side,
+      price: limitOrder.limitPrice,
+      amount: limitOrder.quantity,
+      type: "LIMIT",
+      status: "Open · 0% filled",
+      detail: `${limitOrder.quantity} ${base.symbol} @ ${limitOrder.limitPrice} ${quote.symbol} · expiry ${expiryLabel}`,
+      deposit: { symbol: availableSym, amount: deposit },
+    });
+    setLimitQuantity("");
+    setQuoteQty("");
+  };
 
   return (
-    <div className="w-full max-w-[520px] mx-auto rounded-3xl border border-white/[0.08] bg-[#151513] p-4 sm:p-5 shadow-2xl relative text-white">
-      {/* Header */}
-      <div className="flex items-center justify-between pb-3.5 mb-4 border-b border-white/[0.05]">
-        <div className="flex items-center gap-2">
-          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#262113] text-[#f2d363] border border-[#f2d363]/30">
-            <Layers className="h-4 w-4" />
-          </div>
-          <div>
-            <h3 className="font-display font-semibold text-sm">Titan Limit Order</h3>
-            <span className="text-[10px] text-[#a8a69f] font-mono">
-              On-Chain Orderbook • Filled by Market Makers
-            </span>
-          </div>
-        </div>
-
-        {/* Pair Selector */}
-        <select
+    <div data-companion="titan-limit-form" className="flex flex-col gap-2">
+      {/* Pair selector */}
+      <div ref={pairRef} className="relative">
+        <button
+          type="button"
           data-companion="titan-limit-pair"
-          value={limitOrder.pair}
-          onChange={(e) => setLimitPair(e.target.value)}
-          className="rounded-lg border border-white/[0.08] bg-[#20201d] px-2.5 py-1 text-xs font-mono font-medium text-white focus:border-[#f2d363] focus:outline-none cursor-pointer"
+          onClick={() => setPairOpen((v) => !v)}
+          className="flex h-[58px] w-full items-center gap-2 rounded-2xl border border-[#33312e] bg-[#151513] px-4 text-left hover:border-[#3b3935]"
         >
-          <option value="SOL/USDC">SOL / USDC</option>
-          <option value="SOL/USDT">SOL / USDT</option>
-          <option value="JUP/USDC">JUP / USDC</option>
-          <option value="BONK/USDC">BONK / USDC</option>
-          <option value="cbBTC/USDC">cbBTC / USDC</option>
-        </select>
+          <PairIcons base={base} quote={quote} />
+          <span className="text-base font-medium text-white">
+            {base.symbol} / {quote.symbol}
+          </span>
+          <ChevronDown className={`ml-auto h-4 w-4 text-[#c2c1bc] transition-transform ${pairOpen ? "rotate-180" : ""}`} />
+        </button>
+        {pairOpen && (
+          <ul className="absolute left-0 right-0 top-[62px] z-20 rounded-2xl border border-[#33312e] bg-[#151513] p-1.5 shadow-2xl">
+            {pairs.map((p) => {
+              const [b, q] = p.split("/") as [string, string];
+              return (
+                <li key={p}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLimitPair(p);
+                      const bt = bySymbol(b)!;
+                      const qt = bySymbol(q)!;
+                      setLimitPrice(formatLimitPrice(bt.usdPrice / (qt.usdPrice || 1)));
+                      setLimitQuantity("");
+                      setQuoteQty("");
+                      setPairOpen(false);
+                    }}
+                    className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-sm text-white hover:bg-white/5"
+                  >
+                    <PairIcons base={bySymbol(b)!} quote={bySymbol(q)!} size={20} />
+                    {b} / {q}
+                    {limitOrder.pair === p && <Check className="ml-auto h-4 w-4 text-[#f2d363]" />}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
       </div>
 
-      {orderPlaced ? (
-        <div className="py-8 text-center space-y-3">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[#00d692]/15 text-[#00d692] border border-[#00d692]/30">
-            <CheckCircle2 className="h-7 w-7" />
-          </div>
-          <h4 className="text-base font-semibold text-white">Limit Order Placed!</h4>
-          <p className="text-xs text-[#a8a69f] max-w-sm mx-auto">
-            Order submitted to Titan on-chain orderbook. When market price reaches ${limitOrder.limitPrice}, market makers will execute your trade.
-          </p>
-          <div className="pt-2">
-            <button
-              type="button"
-              onClick={() => setOrderPlaced(false)}
-              className="rounded-xl bg-[#20201d] px-5 py-2 text-xs font-semibold text-white hover:bg-[#2b2927] border border-white/10"
-            >
-              Place Another Order
-            </button>
-          </div>
-        </div>
-      ) : (
-        <div className="space-y-4">
-          {/* Buy / Sell Side Selector */}
-          <div className="grid grid-cols-2 gap-2 p-1 rounded-2xl border border-white/[0.06] bg-[#20201d]">
-            <button
-              type="button"
-              data-companion="titan-limit-side-buy"
-              onClick={() => setLimitSide("buy")}
-              className={`rounded-xl py-2 text-center text-xs font-semibold transition-all ${
-                limitOrder.side === "buy"
-                  ? "bg-[#00d692] text-[#100e0a] shadow-sm"
-                  : "text-[#a8a69f] hover:text-white"
-              }`}
-            >
-              Buy {limitOrder.baseToken.symbol}
-            </button>
-            <button
-              type="button"
-              data-companion="titan-limit-side-sell"
-              onClick={() => setLimitSide("sell")}
-              className={`rounded-xl py-2 text-center text-xs font-semibold transition-all ${
-                limitOrder.side === "sell"
-                  ? "bg-[#f34f6a] text-white shadow-sm"
-                  : "text-[#a8a69f] hover:text-white"
-              }`}
-            >
-              Sell {limitOrder.baseToken.symbol}
-            </button>
-          </div>
+      {/* Buy / Sell */}
+      <div className="mt-2 grid grid-cols-2 gap-2">
+        <button
+          type="button"
+          data-companion="titan-limit-side-buy"
+          onClick={() => setLimitSide("buy")}
+          className={`h-11 rounded-2xl text-base font-medium transition-colors ${
+            side === "buy" ? "bg-[#00d692]/10 text-[#00d692]" : "bg-[#151513] text-[#78766d] hover:text-[#c2c1bc]"
+          }`}
+        >
+          Buy {base.symbol}
+        </button>
+        <button
+          type="button"
+          data-companion="titan-limit-side-sell"
+          onClick={() => setLimitSide("sell")}
+          className={`h-11 rounded-2xl text-base font-medium transition-colors ${
+            side === "sell" ? "bg-[#f34f6a]/10 text-[#f34f6a]" : "bg-[#151513] text-[#78766d] hover:text-[#c2c1bc]"
+          }`}
+        >
+          Sell {base.symbol}
+        </button>
+      </div>
 
-          {/* Limit Price Input & Market Reference */}
-          <div className="rounded-2xl border border-white/[0.06] bg-[#20201d] p-3.5 space-y-2">
-            <div className="flex items-center justify-between text-xs text-[#a8a69f]">
-              <label>Limit Price</label>
-              {/* Market Reference Button */}
-              <button
-                type="button"
-                data-companion="titan-limit-market-ref"
-                onClick={() => setLimitPrice(marketPrice.toFixed(2))}
-                className="flex items-center gap-1 font-mono text-[11px] text-[#f2d363] hover:underline"
-              >
-                <span>Market: ${marketPrice.toFixed(2)}</span>
-                <span className="rounded bg-[#f2d363]/15 px-1 py-0.2 text-[9px]">Use</span>
-              </button>
-            </div>
-
-            <div className="flex items-center justify-between gap-2">
-              <input
-                type="text"
-                data-companion="titan-limit-price-input"
-                value={limitOrder.limitPrice}
-                onChange={(e) => {
-                  const val = e.target.value.replace(/[^0-9.]/g, "");
-                  setLimitPrice(val);
-                }}
-                placeholder="0.00"
-                className="w-full bg-transparent font-mono text-2xl font-semibold text-white focus:outline-none"
-              />
-              <span className="font-mono text-xs text-[#a8a69f]">
-                {limitOrder.quoteToken.symbol}
-              </span>
-            </div>
-
-            <div className="flex items-center justify-between text-[11px] font-mono text-[#78766d] pt-1 border-t border-white/[0.04]">
-              <span>Comparison to market:</span>
-              <span
-                className={
-                  parseFloat(priceDiffPct) > 0
-                    ? "text-[#00d692]"
-                    : parseFloat(priceDiffPct) < 0
-                    ? "text-amber-400"
-                    : "text-white"
-                }
-              >
-                {parseFloat(priceDiffPct) > 0 ? `+${priceDiffPct}%` : `${priceDiffPct}%`} vs Market
-              </span>
-            </div>
-          </div>
-
-          {/* Quantity Input */}
-          <div className="rounded-2xl border border-white/[0.06] bg-[#20201d] p-3.5 space-y-2">
-            <div className="flex items-center justify-between text-xs text-[#a8a69f]">
-              <label>Quantity</label>
-              <div className="flex items-center gap-1 font-mono text-[11px]">
-                <span>Bal: {formatTokenAmount(limitOrder.baseToken.balance)}</span>
-                <button
-                  type="button"
-                  onClick={() => setLimitQuantity((limitOrder.baseToken.balance * 0.25).toFixed(2))}
-                  className="rounded bg-[#2b2927] px-1 py-0.2 text-[9px] text-[#f2d363]"
-                >
-                  25%
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setLimitQuantity((limitOrder.baseToken.balance * 0.5).toFixed(2))}
-                  className="rounded bg-[#2b2927] px-1 py-0.2 text-[9px] text-[#f2d363]"
-                >
-                  50%
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setLimitQuantity(limitOrder.baseToken.balance.toString())}
-                  className="rounded bg-[#2b2927] px-1 py-0.2 text-[9px] text-[#f2d363]"
-                >
-                  MAX
-                </button>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between gap-2">
-              <input
-                type="text"
-                data-companion="titan-limit-quantity-input"
-                value={limitOrder.quantity}
-                onChange={(e) => {
-                  const val = e.target.value.replace(/[^0-9.]/g, "");
-                  setLimitQuantity(val);
-                }}
-                placeholder="0.00"
-                className="w-full bg-transparent font-mono text-2xl font-semibold text-white focus:outline-none"
-              />
-              <span className="font-mono text-xs text-[#a8a69f]">
-                {limitOrder.baseToken.symbol}
-              </span>
-            </div>
-
-            <div className="text-[11px] font-mono text-[#78766d]">
-              Order Notional: {formatUsd(limitOrder.notionalUsd)}
-            </div>
-          </div>
-
-          {/* Expiry Selector */}
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between text-xs text-[#a8a69f]">
-              <span className="flex items-center gap-1">
-                <Clock className="h-3 w-3" /> Order Expiry
-              </span>
-              <span className="text-[10px] font-mono text-[#78766d]">Auto-cancels if unfilled</span>
-            </div>
-            <div
-              data-companion="titan-limit-expiry-select"
-              className="grid grid-cols-4 gap-2"
-            >
-              {expiries.map((exp) => (
-                <button
-                  key={exp.key}
-                  type="button"
-                  onClick={() => setLimitExpiry(exp.key)}
-                  className={`rounded-xl py-2 text-center text-xs font-mono transition-all border ${
-                    limitOrder.expiry === exp.key
-                      ? "border-[#f2d363] bg-[#262113] text-[#f2d363] font-semibold"
-                      : "border-white/[0.06] bg-[#20201d] text-[#a8a69f] hover:text-white"
-                  }`}
-                >
-                  {exp.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* $10 Minimum Validation Badge */}
-          <div
-            data-companion="titan-limit-min-validation"
-            className={`rounded-xl border p-3 text-xs transition-all flex items-start gap-2.5 ${
-              limitOrder.isValid
-                ? "border-[#00d692]/30 bg-[#00d692]/10 text-[#00d692]"
-                : "border-amber-500/30 bg-amber-500/10 text-amber-400"
-            }`}
+      {/* Limit price */}
+      <FieldBox className="h-[106px] !py-[17px]">
+        <div className="flex items-center justify-between">
+          <p className="text-sm text-[#a8a69f]">Limit price</p>
+          <span
+            data-companion="titan-limit-diff"
+            className={`text-sm font-medium ${Math.abs(diffPct) < 0.005 ? "text-[#a8a69f]" : favourable ? "text-[#00d692]" : "text-[#f34f6a]"}`}
           >
-            {limitOrder.isValid ? (
-              <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5 text-[#00d692]" />
-            ) : (
-              <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-amber-400" />
-            )}
-            <div className="space-y-0.5">
-              <div className="font-semibold text-[11px]">
-                {limitOrder.isValid
-                  ? `Order Size Valid: ${formatUsd(limitOrder.notionalUsd)}`
-                  : limitOrder.validationError}
-              </div>
-              <div className="text-[10px] opacity-80">
-                Titan requires minimum $10 notional order value to prevent state-bloat on Solana.
-              </div>
-            </div>
-          </div>
+            {diffPct > 0 ? "+" : ""}
+            {diffPct.toFixed(2)}%
+          </span>
+        </div>
+        <div className="mt-3 flex items-end gap-1">
+          <input
+            data-companion="titan-limit-price-input"
+            inputMode="decimal"
+            value={limitOrder.limitPrice}
+            onChange={(e) => onPrice(e.target.value)}
+            placeholder="0"
+            size={Math.max(1, limitOrder.limitPrice.length)}
+            className="h-10 min-w-0 max-w-[260px] bg-transparent text-[32px] font-medium leading-10 text-white placeholder-[#78766d] caret-[#f2d363] outline-none"
+          />
+          <span className="text-[32px] font-medium leading-10 text-[#c2c1bc]">{quote.symbol}</span>
+          <p className="ml-auto pb-1 text-sm text-[#78766d]">
+            Market:{" "}
+            <button
+              type="button"
+              data-companion="titan-limit-market-ref"
+              onClick={() => onPrice(formatLimitPrice(marketPrice))}
+              className="font-medium text-[#f2d363] hover:underline"
+            >
+              ~{formatLimitPrice(marketPrice, 4)}
+            </button>
+          </p>
+        </div>
+      </FieldBox>
 
-          {/* Fee & Refundable Rent Notice */}
-          <div className="rounded-xl border border-white/[0.05] bg-[#1a1917] p-2.5 text-[11px] font-mono text-[#78766d] flex items-center justify-between">
-            <span className="flex items-center gap-1">
-              <Coins className="h-3 w-3 text-[#f2d363]" /> Limit Fee: 10 bps (0.10%)
-            </span>
-            <span className="text-[#a8a69f]">Rent: ~0.002 SOL (Refundable)</span>
-          </div>
-
-          {/* Place Limit Order Button */}
-          <button
-            type="button"
-            data-companion="titan-limit-submit"
-            onClick={() => {
-              if (!walletConnected) {
-                setWalletModalOpen(true);
+      {/* Quantity */}
+      <FieldBox className="h-[106px] !py-[17px]">
+        <label className="text-sm text-[#a8a69f]" htmlFor="titan-limit-qty">
+          Quantity to {side === "buy" ? "Buy" : "Sell"}
+        </label>
+        <div className="mt-3 flex items-end gap-1">
+          <input
+            id="titan-limit-qty"
+            data-companion="titan-limit-quantity-input"
+            inputMode="decimal"
+            value={qtyInQuote ? quoteQty : limitOrder.quantity}
+            onChange={(e) => {
+              if (qtyInQuote) {
+                const v = cleanNumber(e.target.value);
+                setQuoteQty(v);
+                onQty(price > 0 && v ? formatAmount((parseFloat(v) || 0) / price, 9) : "");
               } else {
-                addOrder({
-                  pair: limitOrder.pair,
-                  side: limitOrder.side,
-                  price: limitOrder.limitPrice,
-                  amount: limitOrder.quantity,
-                  type: "LIMIT",
-                });
-                setOrderPlaced(true);
+                onQty(e.target.value);
               }
             }}
-            disabled={walletConnected && !limitOrder.isValid}
-            className="w-full rounded-full bg-[#f2d363] hover:bg-[#ffe175] py-3.5 text-center text-sm font-medium text-[#0d0d0c] transition-all shadow-md disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-          >
-            {walletConnected ? `Place Limit Order (${limitOrder.side.toUpperCase()})` : "Connect Wallet"}
-          </button>
+            placeholder="0"
+            size={Math.max(1, (qtyInQuote ? quoteQty : limitOrder.quantity).length)}
+            className="h-10 min-w-0 max-w-[260px] bg-transparent text-[32px] font-medium leading-10 text-white placeholder-[#c2c1bc] caret-[#f2d363] outline-none"
+          />
+          <span className="text-[32px] font-medium leading-10 text-[#c2c1bc]">{qtyInQuote ? quote.symbol : base.symbol}</span>
+          <div className="ml-auto flex items-center gap-1 pb-1 text-sm font-semibold text-[#f2d363]">
+            <button type="button" data-companion="titan-limit-max" onClick={() => fillPct(1)} className="hover:underline">
+              Max
+            </button>
+            <span className="h-1 w-1 rounded-full bg-[#3b3935]" />
+            <button type="button" onClick={() => fillPct(0.5)} className="hover:underline">
+              50%
+            </button>
+            <span className="h-1 w-1 rounded-full bg-[#3b3935]" />
+            <button type="button" onClick={() => fillPct(0.25)} className="hover:underline">
+              25%
+            </button>
+            <button
+              type="button"
+              aria-label={`Enter quantity in ${qtyInQuote ? base.symbol : quote.symbol}`}
+              onClick={() => {
+                setQtyInQuote((v) => !v);
+                setQuoteQty(qty > 0 ? formatAmount(qty * price, 2) : "");
+              }}
+              className="ml-1 flex h-5 w-5 items-center justify-center rounded-full border border-[#33312e] bg-[#33312e] text-[#78766d] hover:text-white"
+            >
+              <ArrowUpDown className="h-3 w-3" />
+            </button>
+          </div>
         </div>
-      )}
+      </FieldBox>
+
+      {/* Available / order value */}
+      <div className="mt-2 space-y-1.5 rounded-2xl border border-[#33312e] px-4 py-[17px]">
+        <div className="flex items-center justify-between text-sm">
+          <p className="text-[#a8a69f]">Available to trade</p>
+          <p className="flex items-center gap-1 font-medium text-white">
+            {walletConnected ? formatAmount(available) : "-"}
+            <TokenIcon token={side === "buy" ? quote : base} size={14} />
+            <span className="text-[#a8a69f]">{availableSym}</span>
+          </p>
+        </div>
+        <div className="flex items-center justify-between text-sm">
+          <p className="text-[#a8a69f]">Order value</p>
+          <p className="flex items-center gap-1 font-medium text-white">
+            {qty > 0 && price > 0 ? formatAmount(orderValue, 4) : "-"}
+            <TokenIcon token={quote} size={14} />
+            <span className="text-[#a8a69f]">{quote.symbol}</span>
+          </p>
+        </div>
+      </div>
+
+      {/* Inline validation ($10 minimum, price vs market) */}
+      <div data-companion="titan-limit-min-validation" className="empty:hidden">
+        {error ? (
+          <p role="alert" className="px-1 text-sm text-[#f34f6a]">
+            {error}
+          </p>
+        ) : limitOrder.isValid ? (
+          <p className="px-1 text-sm text-[#00d692]">Meets the $10 minimum order value</p>
+        ) : null}
+      </div>
+
+      {/* Expiry */}
+      <div className="mt-2 flex items-center justify-between">
+        <p className="text-base font-medium text-white">Expiry</p>
+        <div data-companion="titan-limit-expiry-select" className="flex items-center gap-1">
+          {limitOrder.expiry === "custom" && (
+            <label className="mr-1 flex items-center gap-1 text-sm text-[#a8a69f]">
+              <input
+                aria-label="Custom expiry in hours"
+                value={customHours}
+                onChange={(e) => setCustomHours(cleanNumber(e.target.value).replace(".", ""))}
+                className="h-8 w-12 rounded-full border border-[#33312e] bg-[#151513] text-center text-sm text-white outline-none focus:border-[#f2d363]"
+              />
+              h
+            </label>
+          )}
+          {EXPIRIES.map((e) => (
+            <button
+              key={e.key}
+              type="button"
+              onClick={() => setLimitExpiry(e.key)}
+              className={`h-8 rounded-full px-3 text-sm font-medium transition-colors ${
+                limitOrder.expiry === e.key ? "bg-[#2b2927] text-white" : "text-[#c2c1bc] hover:text-white"
+              }`}
+            >
+              {e.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <PrimaryButton
+        data-companion="titan-limit-submit"
+        className="mt-2"
+        disabled={walletConnected && !canPlace}
+        onClick={place}
+      >
+        {!walletConnected
+          ? "Connect Wallet"
+          : canPlace
+          ? `Place ${side === "buy" ? "Buy" : "Sell"} order`
+          : qty <= 0
+          ? "Enter a quantity"
+          : error ?? "Place order"}
+      </PrimaryButton>
+      <p className="text-center text-xs text-[#78766d]">10 bps fee · refundable rent · simulated, nothing is signed</p>
+
+      <OpenOrders kind="limit" />
     </div>
   );
 }

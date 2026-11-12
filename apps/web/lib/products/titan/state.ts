@@ -14,7 +14,10 @@ import type {
   Token,
 } from "./types";
 import { DEFAULT_INPUT_TOKEN, DEFAULT_OUTPUT_TOKEN, TOKEN_SOL, TOKEN_USDC, TITAN_TOKENS } from "./tokens";
-import { generateTitanQuote } from "./mock-quotes";
+import { generateTitanQuote, isStableOrLstPair, primeAutoSlippageBps } from "./mock-quotes";
+
+/** Which spot order type an order came from (drives the open-orders list on the spot page). */
+export type SpotOrderKind = "limit" | "dca" | "conditional" | "slice";
 
 export interface PlacedOrder {
   id: string;
@@ -24,6 +27,23 @@ export interface PlacedOrder {
   amount: string;
   time: string;
   type: string;
+  /** Spot order family; absent on the older seeded orders. */
+  kind?: SpotOrderKind;
+  /** Short human status, e.g. "Open", "2/5 slices", "Completed". */
+  status?: string;
+  /** One-line description of the order's parameters. */
+  detail?: string;
+  /** Simulated deposit taken from the wallet at creation; refunded when the order is cancelled. */
+  deposit?: { symbol: string; amount: number };
+  /** Slice Orders cannot be cancelled once confirmed (docs: special-order-types/order-types/slice). */
+  cancellable?: boolean;
+}
+
+/** Auto picks a fee (capped by maxCapSol); Custom pays exactly customSol. Docs: quickstart-1. */
+export interface TxFeeSetting {
+  mode: "auto" | "custom";
+  maxCapSol: number;
+  customSol: number;
 }
 
 export interface TradeHistoryItem {
@@ -79,8 +99,23 @@ export interface TitanContextValue extends TitanAppState {
   toggleWatchlist: (symbol: string) => void;
   isWatchlisted: (symbol: string) => boolean;
   orders: PlacedOrder[];
-  addOrder: (order: Omit<PlacedOrder, "id" | "time">) => void;
+  addOrder: (order: Omit<PlacedOrder, "id" | "time">) => string;
   cancelOrder: (id: string) => void;
+  updateOrder: (id: string, patch: Partial<PlacedOrder>) => void;
+  /** Adds (or with a negative delta, removes) a simulated wallet balance. */
+  adjustBalance: (symbol: string, delta: number) => void;
+  // Manual-mode settings beyond SlippageSettings
+  txFees: Record<FeeMethod, TxFeeSetting>;
+  setTxFee: (method: FeeMethod, patch: Partial<TxFeeSetting>) => void;
+  excludedAmms: string[];
+  toggleExcludedAmm: (amm: string) => void;
+  /** The slippage the current quote uses: Prime's automatic value, or the manual bucket. */
+  activeSlippageBps: number;
+  slippageIsAuto: boolean;
+  // Titan embedded wallet (simulated) for DCA / Conditional / Slice
+  embeddedWallet: string | null;
+  embeddedWalletCreating: boolean;
+  createEmbeddedWallet: () => void;
   tradeHistory: TradeHistoryItem[];
   addTradeToHistory: (trade: { inToken: string; outToken: string; inAmount: string; outAmount: string }) => void;
   userBalances: Record<string, number>;
@@ -106,7 +141,8 @@ export function TitanStateProvider({ children }: { children: React.ReactNode }) 
   const [dart, setDart] = useState<DartMode>("auto");
   const [inputToken, setInputToken] = useState<Token>(DEFAULT_INPUT_TOKEN);
   const [outputToken, setOutputToken] = useState<Token>(DEFAULT_OUTPUT_TOKEN);
-  const [amount, setAmount] = useState<string>("1");
+  // Empty like the live site: the field shows a "0" placeholder until the user types.
+  const [amount, setAmount] = useState<string>("");
   const [slippageSettings, setSlippageSettings] = useState<SlippageSettings>(DEFAULT_SLIPPAGE);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [reviewModalOpen, setReviewModalOpen] = useState(false);
@@ -142,20 +178,40 @@ export function TitanStateProvider({ children }: { children: React.ReactNode }) 
     { id: "ord-4920", pair: "HYPE/USDC", side: "sell", price: "92.00", amount: "10", time: "42 mins ago", type: "CONDITIONAL" },
   ]);
 
+  // User simulated balances
+  const [userBalances, setUserBalances] = useState<Record<string, number>>({
+    SOL: 12.50,
+    USDC: 2500.00,
+    HYPE: 45.00,
+    PUMP: 100000.00,
+    JUP: 350.00,
+  });
+
+  const adjustBalance = useCallback((symbol: string, delta: number) => {
+    setUserBalances((prev) => ({ ...prev, [symbol]: Math.max(0, (prev[symbol] ?? 0) + delta) }));
+  }, []);
+
   const addOrder = useCallback((order: Omit<PlacedOrder, "id" | "time">) => {
-    const newOrd: PlacedOrder = {
-      ...order,
-      id: `ord-${Math.floor(1000 + Math.random() * 9000)}`,
-      time: "Just now",
-    };
+    const id = `ord-${Math.floor(1000 + Math.random() * 9000)}`;
+    const newOrd: PlacedOrder = { ...order, id, time: "Just now" };
     setOrders((prev) => [newOrd, ...prev]);
+    if (order.deposit) adjustBalance(order.deposit.symbol, -order.deposit.amount);
     showToast(`Order placed: ${order.side.toUpperCase()} ${order.amount} ${order.pair} at $${order.price}`, "success");
-  }, [showToast]);
+    return id;
+  }, [showToast, adjustBalance]);
 
   const cancelOrder = useCallback((id: string) => {
-    setOrders((prev) => prev.filter((o) => o.id !== id));
+    setOrders((prev) => {
+      const found = prev.find((o) => o.id === id);
+      if (found?.deposit && found.status !== "Completed") adjustBalance(found.deposit.symbol, found.deposit.amount);
+      return prev.filter((o) => o.id !== id);
+    });
     showToast(`Order ${id} cancelled`, "info");
-  }, [showToast]);
+  }, [showToast, adjustBalance]);
+
+  const updateOrder = useCallback((id: string, patch: Partial<PlacedOrder>) => {
+    setOrders((prev) => prev.map((o) => (o.id === id ? { ...o, ...patch } : o)));
+  }, []);
 
   // Trade History
   const [tradeHistory, setTradeHistory] = useState<TradeHistoryItem[]>([
@@ -173,15 +229,6 @@ export function TitanStateProvider({ children }: { children: React.ReactNode }) 
     setTradeHistory((prev) => [newItem, ...prev]);
     showToast(`Swap complete: ${trade.inAmount} ${trade.inToken} → ${trade.outAmount} ${trade.outToken}`, "success");
   }, [showToast]);
-
-  // User simulated balances
-  const [userBalances, setUserBalances] = useState<Record<string, number>>({
-    SOL: 12.50,
-    USDC: 2500.00,
-    HYPE: 45.00,
-    PUMP: 100000.00,
-    JUP: 350.00,
-  });
 
   const getUserBalance = useCallback((symbol: string) => {
     return userBalances[symbol] ?? 0;
@@ -215,33 +262,59 @@ export function TitanStateProvider({ children }: { children: React.ReactNode }) 
     showToast("Wallet disconnected", "info");
   }, [showToast]);
 
-  // Limit order state
+  // Titan embedded wallet (simulated: no keys are generated, the address is a fixed placeholder)
+  const [embeddedWallet, setEmbeddedWallet] = useState<string | null>(null);
+  const [embeddedWalletCreating, setEmbeddedWalletCreating] = useState(false);
+  const createEmbeddedWallet = useCallback(() => {
+    setEmbeddedWalletCreating(true);
+    setTimeout(() => {
+      setEmbeddedWallet("EmbD...7xQe");
+      setEmbeddedWalletCreating(false);
+      showToast("Titan embedded wallet created (simulated)", "success");
+    }, 1200);
+  }, [showToast]);
+
+  // Limit order state (live defaults: SOL/USDC, Buy, price = market, empty quantity, Never)
   const [limitPair, setLimitPair] = useState("SOL/USDC");
   const [limitSide, setLimitSide] = useState<LimitSide>("buy");
-  const [limitPrice, setLimitPrice] = useState<string>("93.75");
-  const [limitQuantity, setLimitQuantity] = useState<string>("1");
-  const [limitExpiry, setLimitExpiry] = useState<LimitExpiry>("1d");
+  const [limitPrice, setLimitPrice] = useState<string>(() =>
+    formatLimitPrice(TOKEN_SOL.usdPrice / (TOKEN_USDC.usdPrice || 1)),
+  );
+  const [limitQuantity, setLimitQuantity] = useState<string>("");
+  const [limitExpiry, setLimitExpiry] = useState<LimitExpiry>("never");
 
-  // Determine current active slippage based on token volatility
-  const activeSlippageBps = useMemo(() => {
-    const isStableOrLst =
-      (inputToken.symbol === "USDC" || inputToken.symbol === "USDT") &&
-      (outputToken.symbol === "USDC" || outputToken.symbol === "USDT");
-    return isStableOrLst ? slippageSettings.stableBps : slippageSettings.baseBps;
-  }, [inputToken, outputToken, slippageSettings]);
+  // Manual-mode fee settings and AMM exclusion
+  const [txFees, setTxFees] = useState<Record<FeeMethod, TxFeeSetting>>({
+    priority: { mode: "auto", maxCapSol: 0.001, customSol: 0.0001 },
+    mev: { mode: "auto", maxCapSol: 0.001, customSol: 0.0001 },
+  });
+  const setTxFee = useCallback((method: FeeMethod, patch: Partial<TxFeeSetting>) => {
+    setTxFees((prev) => ({ ...prev, [method]: { ...prev[method], ...patch } }));
+  }, []);
+  const [excludedAmms, setExcludedAmms] = useState<string[]>([]);
+  const toggleExcludedAmm = useCallback((amm: string) => {
+    setExcludedAmms((prev) => (prev.includes(amm) ? prev.filter((a) => a !== amm) : [...prev, amm]));
+  }, []);
 
-  // Recalculate quote
-  const quote = useMemo(() => {
-    return generateTitanQuote(
-      inputToken,
-      outputToken,
-      amount,
-      activeSlippageBps,
-      dart,
-      prime,
-    );
+  // Quote: Prime picks slippage + fees automatically; Manual uses the user's settings.
+  const { quote, activeSlippageBps } = useMemo(() => {
+    const stableOrLst = isStableOrLstPair(inputToken, outputToken);
+    const feeMethod: FeeMethod = prime ? "mev" : slippageSettings.feeMethod;
+    const fee = txFees[feeMethod];
+    const autoFee = feeMethod === "mev" ? AUTO_MEV_TIP_SOL : AUTO_PRIORITY_FEE_SOL;
+    const feeSol = prime ? autoFee : fee.mode === "custom" ? fee.customSol : Math.min(autoFee, fee.maxCapSol);
+    const opts = { excludedAmms, feeMethod, feeSol };
+    let bps = stableOrLst ? slippageSettings.stableBps : slippageSettings.baseBps;
+    if (prime) {
+      const probe = generateTitanQuote(inputToken, outputToken, amount, 0, dart, prime, opts);
+      bps = primeAutoSlippageBps(probe?.priceImpactPct ?? 0, stableOrLst);
+    }
+    return {
+      quote: generateTitanQuote(inputToken, outputToken, amount, bps, dart, prime, opts),
+      activeSlippageBps: bps,
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [inputToken, outputToken, amount, activeSlippageBps, dart, prime, quoteTimestamp]);
+  }, [inputToken, outputToken, amount, slippageSettings, txFees, excludedAmms, dart, prime, quoteTimestamp]);
 
   const refreshQuote = useCallback(() => {
     setIsLoadingQuote(true);
@@ -264,28 +337,39 @@ export function TitanStateProvider({ children }: { children: React.ReactNode }) 
     showToast(`Switched pair: ${prevOutput.symbol} → ${prevInput.symbol}`, "info");
   }, [inputToken, outputToken, quote, showToast]);
 
-  // Limit order validation
+  // Limit order validation (docs: getting-started/titan-limit-orders)
+  //  - $10 minimum notional
+  //  - a buy can't be priced above market, a sell can't be priced below market
   const limitOrder: LimitOrderState = useMemo(() => {
-    const baseToken = TOKEN_SOL;
-    const quoteToken = TOKEN_USDC;
-    const marketPrice = baseToken.usdPrice;
+    const [baseSym = "SOL", quoteSym = "USDC"] = limitPair.split("/");
+    const baseToken = findBySymbol(baseSym) ?? TOKEN_SOL;
+    const quoteToken = findBySymbol(quoteSym) ?? TOKEN_USDC;
+    const marketPrice = baseToken.usdPrice / (quoteToken.usdPrice || 1);
 
     const parsedPrice = parseFloat(limitPrice) || 0;
     const parsedQty = parseFloat(limitQuantity) || 0;
-    const notionalUsd = parsedPrice * parsedQty;
+    const notionalUsd = parsedPrice * parsedQty * quoteToken.usdPrice;
 
     let isValid = true;
     let validationError: string | undefined;
+    // Rounded so a price filled from "Market: ~x" never trips the "worse than market" rule.
+    const tolerance = marketPrice * 1e-6;
 
-    if (notionalUsd < 10) {
+    if (parsedPrice <= 0) {
       isValid = false;
-      validationError = `Minimum order size is $10.00 notional (current: $${notionalUsd.toFixed(2)})`;
-    } else if (limitSide === "buy" && parsedPrice > marketPrice * 1.05) {
+      validationError = "Enter a limit price";
+    } else if (limitSide === "buy" && parsedPrice > marketPrice + tolerance) {
       isValid = false;
-      validationError = `Limit price is significantly above market ($${marketPrice.toFixed(2)})`;
-    } else if (limitSide === "sell" && parsedPrice < marketPrice * 0.95) {
+      validationError = `Limit price can't be above the market price (~${formatLimitPrice(marketPrice, 4)} ${quoteToken.symbol})`;
+    } else if (limitSide === "sell" && parsedPrice < marketPrice - tolerance) {
       isValid = false;
-      validationError = `Limit price is significantly below market ($${marketPrice.toFixed(2)})`;
+      validationError = `Limit price can't be below the market price (~${formatLimitPrice(marketPrice, 4)} ${quoteToken.symbol})`;
+    } else if (parsedQty <= 0) {
+      // Nothing typed yet: not valid, but no error (the live form stays quiet too).
+      isValid = false;
+    } else if (notionalUsd < 10) {
+      isValid = false;
+      validationError = `Minimum order value is $10 (current: $${notionalUsd.toFixed(2)})`;
     }
 
     return {
@@ -335,8 +419,10 @@ export function TitanStateProvider({ children }: { children: React.ReactNode }) 
       setSlippageSettings((s) => ({ ...s, stableBps: bps })),
     setFeeMethod: (feeMethod) =>
       setSlippageSettings((s) => ({ ...s, feeMethod })),
-    setPriorityTier: (priorityTier) =>
-      setSlippageSettings((s) => ({ ...s, priorityTier })),
+    setPriorityTier: (priorityTier) => {
+      setSlippageSettings((s) => ({ ...s, priorityTier }));
+      if (priorityTier === "auto" || priorityTier === "custom") setTxFee("priority", { mode: priorityTier });
+    },
     refreshQuote,
     walletConnected,
     walletAddress,
@@ -363,9 +449,35 @@ export function TitanStateProvider({ children }: { children: React.ReactNode }) 
     userBalances,
     getUserBalance,
     selectTokenBySymbol,
+    updateOrder,
+    adjustBalance,
+    txFees,
+    setTxFee,
+    excludedAmms,
+    toggleExcludedAmm,
+    activeSlippageBps,
+    slippageIsAuto: prime,
+    embeddedWallet,
+    embeddedWalletCreating,
+    createEmbeddedWallet,
   };
 
   return React.createElement(TitanContext.Provider, { value }, children);
+}
+
+/** Simulated auto fee levels (SOL). Manual "Auto" mode caps these at the user's max. */
+export const AUTO_PRIORITY_FEE_SOL = 0.00012;
+export const AUTO_MEV_TIP_SOL = 0.0001;
+
+function findBySymbol(symbol: string): Token | undefined {
+  return Object.values(TITAN_TOKENS).find((t) => t.symbol.toUpperCase() === symbol.toUpperCase());
+}
+
+/** Limit prices keep ~10 significant digits like the live form (e.g. 86.466723055). */
+export function formatLimitPrice(price: number, maxDecimals = 9): string {
+  if (!isFinite(price) || price <= 0) return "0";
+  const decimals = Math.min(maxDecimals, Math.max(2, 10 - Math.floor(Math.log10(price)) - 1));
+  return parseFloat(price.toFixed(decimals)).toString();
 }
 
 export function useTitan() {

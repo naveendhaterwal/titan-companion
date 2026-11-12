@@ -1,10 +1,6 @@
-import React from "react";
 import { SwapCard } from "@/components/titan/SwapCard";
 
+/** Titan spot page (Instant by default). /titan/spot is the same page with the pair in the URL. */
 export default function TitanSwapPage() {
-  return (
-    <div className="flex flex-col items-center justify-center min-h-[70vh]">
-      <SwapCard />
-    </div>
-  );
+  return <SwapCard />;
 }
