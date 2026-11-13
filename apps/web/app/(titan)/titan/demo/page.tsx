@@ -15,6 +15,7 @@ import {
   Layers,
   Heart,
   Volume2,
+  VolumeX,
   Play,
   Pause,
   RotateCcw,
@@ -129,25 +130,57 @@ const DEMO_SCENES: DemoScene[] = [
   },
 ];
 
+/** Lightweight speech bubble text renderer: streams words smoothly without re-rendering the whole page or freezing on a single letter */
+function DemoSpeechText({
+  text,
+  showFullImmediately = false,
+}: {
+  text: string;
+  showFullImmediately?: boolean;
+}) {
+  const [displayed, setDisplayed] = useState(showFullImmediately ? text : "");
+  const [done, setDone] = useState(showFullImmediately);
+
+  useEffect(() => {
+    if (showFullImmediately) {
+      setDisplayed(text);
+      setDone(true);
+      return;
+    }
+
+    setDisplayed("");
+    setDone(false);
+    let idx = 0;
+    const words = text.split(" ");
+    // Stream at speaking pace (~100ms per word); avoids 40 state updates/sec CPU thrash
+    const timer = setInterval(() => {
+      idx++;
+      setDisplayed(words.slice(0, idx).join(" "));
+      if (idx >= words.length) {
+        clearInterval(timer);
+        setDone(true);
+      }
+    }, 100);
+
+    return () => clearInterval(timer);
+  }, [text, showFullImmediately]);
+
+  return (
+    <span>
+      {displayed}
+      {!done && <span className="inline-block w-1.5 h-3.5 ml-1 bg-[#f7d046] animate-pulse align-middle" />}
+    </span>
+  );
+}
+
 export default function TitanDemoPage() {
   const [sceneIndex, setSceneIndex] = useState(0);
   const [isPlaying, setIsPlaying] = useState(true);
-  const [typedSpeech, setTypedSpeech] = useState("");
+  const [voiceEnabled, setVoiceEnabled] = useState(false);
+  const [isSpeaking, setIsSpeaking] = useState(false);
+  const [fullTextMode, setFullTextMode] = useState(false);
 
   const curScene = DEMO_SCENES[sceneIndex] ?? DEMO_SCENES[0]!;
-
-  // Typewriter effect for speech bubble - strictly keyed by sceneIndex
-  useEffect(() => {
-    let charIdx = 0;
-    const fullText = DEMO_SCENES[sceneIndex]?.speech ?? "";
-    setTypedSpeech("");
-    const typeTimer = setInterval(() => {
-      charIdx++;
-      setTypedSpeech(fullText.slice(0, charIdx));
-      if (charIdx >= fullText.length) clearInterval(typeTimer);
-    }, 25);
-    return () => clearInterval(typeTimer);
-  }, [sceneIndex]);
 
   // Timeline progression - advances after curScene.durationMs
   useEffect(() => {
@@ -159,6 +192,34 @@ export default function TitanDemoPage() {
 
     return () => clearTimeout(timer);
   }, [sceneIndex, isPlaying]);
+
+  // Voice playback via Web Speech API when voiceEnabled is turned on
+  useEffect(() => {
+    if (!voiceEnabled || typeof window === "undefined" || !("speechSynthesis" in window)) {
+      window.speechSynthesis?.cancel();
+      setIsSpeaking(false);
+      return;
+    }
+
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(curScene.speech);
+    utterance.rate = 1.05;
+    utterance.pitch = 1.1;
+
+    utterance.onstart = () => setIsSpeaking(true);
+    utterance.onend = () => setIsSpeaking(false);
+    utterance.onerror = () => setIsSpeaking(false);
+
+    window.speechSynthesis.speak(utterance);
+
+    return () => {
+      window.speechSynthesis?.cancel();
+      setIsSpeaking(false);
+    };
+  }, [sceneIndex, voiceEnabled, curScene.speech]);
+
+  const activePetState = isSpeaking ? "speaking" : curScene.state;
+  const activeVoiceLevel = isSpeaking ? Math.max(curScene.voiceLevel, 0.6) : curScene.voiceLevel;
 
   return (
     <div className="w-full text-white flex flex-col font-sans select-none pb-8">
@@ -179,6 +240,27 @@ export default function TitanDemoPage() {
             <span>Nosana vLLM · Qwen 27B</span>
           </div>
 
+          <button
+            type="button"
+            onClick={() => setVoiceEnabled(!voiceEnabled)}
+            className={`flex items-center gap-1.5 px-3 py-1 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
+              voiceEnabled
+                ? "bg-[#f7d046] text-black border-[#f7d046] font-semibold"
+                : "bg-[#20201d] hover:bg-[#2b2927] border-[#33312e] text-white"
+            }`}
+            title="Toggle voice speech"
+          >
+            {voiceEnabled ? <Volume2 className="h-3 w-3" /> : <VolumeX className="h-3 w-3" />}
+            <span>{voiceEnabled ? "Voice On" : "Voice Off"}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setFullTextMode(!fullTextMode)}
+            className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#20201d] hover:bg-[#2b2927] border border-[#33312e] text-[11px] text-[#c5c3b8] hover:text-white transition-colors cursor-pointer"
+            title="Toggle between streaming words and showing full paragraph"
+          >
+            <span>{fullTextMode ? "Full Paragraph" : "Stream Words"}</span>
+          </button>
           <button
             type="button"
             onClick={() => setIsPlaying(!isPlaying)}
@@ -217,12 +299,15 @@ export default function TitanDemoPage() {
                 Milo (Titan Companion)
               </span>
               <span className="text-[10px] font-mono text-[#78766d] px-1.5 py-0.5 rounded bg-[#22221f]">
-                {curScene.state}
+                {activePetState}
               </span>
             </div>
             <p className="text-sm text-[#e6e4dd] leading-relaxed min-h-[44px]">
-              {typedSpeech}
-              <span className="inline-block w-1.5 h-3.5 ml-1 bg-[#f7d046] animate-pulse align-middle" />
+              <DemoSpeechText
+                key={`${sceneIndex}-${fullTextMode}`}
+                text={curScene.speech}
+                showFullImmediately={fullTextMode}
+              />
             </p>
             {/* Speech bubble tail pointing down */}
             <div className="absolute -bottom-2 left-1/2 -translate-x-1/2 w-4 h-4 bg-[#181815] border-r border-b border-[#30302c] rotate-45" />
@@ -235,10 +320,10 @@ export default function TitanDemoPage() {
               style={{ imageRendering: "pixelated" }}
             >
               <Pet
-                state={curScene.state}
+                state={activePetState}
                 reaction={curScene.reaction}
                 lookAngle={curScene.lookAngle}
-                voiceLevel={curScene.voiceLevel}
+                voiceLevel={activeVoiceLevel}
                 size={200}
               />
             </div>
@@ -249,7 +334,7 @@ export default function TitanDemoPage() {
             {/* Current Animation Badge */}
             <div className="mt-4 flex items-center gap-2">
               <span className="text-[11px] px-2.5 py-1 rounded-full bg-[#20201d] border border-[#2e2d2a] font-mono text-[#c5c3b8]">
-                State: <strong className="text-white">{curScene.state}</strong>
+                State: <strong className="text-white">{activePetState}</strong>
               </span>
               {curScene.reaction && (
                 <span className="text-[11px] px-2.5 py-1 rounded-full bg-[#3c8bea]/15 border border-[#3c8bea]/30 font-mono text-[#7eb3ef]">

@@ -10,6 +10,7 @@ import {
   ChevronRight,
   Copy,
   ExternalLink,
+  FileText,
   Flame,
   Globe,
   LogOut,
@@ -266,6 +267,7 @@ export function TitanHeader() {
                       >
                         <Link
                           href="/titan/docs/developer-doc/developers-portal/introduction"
+                          data-companion="titan-nav-developer-portal"
                           onClick={() => {
                             setMoreOpen(false);
                             setApiSubmenuOpen(false);
@@ -289,7 +291,7 @@ export function TitanHeader() {
                           className="flex items-center justify-between gap-3 rounded-lg p-2.5 transition-colors hover:bg-[#20201d] text-sm text-[#e6e4dd] hover:text-white"
                         >
                           <span className="flex items-center gap-2">
-                            <BookOpen className="h-4 w-4 text-[#f2d363]" />
+                            <FileText className="h-4 w-4 text-[#f2d363]" />
                             <span className="font-medium">Docs</span>
                           </span>
                           <ExternalLink className="h-3.5 w-3.5 text-[#78766d]" />
