@@ -138,6 +138,8 @@ export function respondTo(e: PageEvent): PetResponse | null {
       return { reaction: "wave", visit: false };
     case "titan-embedded-create":
       return { reaction: "clap", quip: "Embedded wallet created!", visit: true };
+    case "titan-nav-developer-portal":
+      return { reaction: "clap", quip: "Let's build with the API! 💻", visit: false };
     case "titan-embedded-connect":
       return { reaction: "wave", quip: "Connect your wallet first", visit: true };
     case "titan-dca-submit":

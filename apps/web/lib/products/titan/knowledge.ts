@@ -22,4 +22,24 @@ TITAN PRO PAGE (titan.exchange/pro), what's on screen:
 - Conditional orders (Limit, Slice) need a Titan embedded wallet that holds tokens until your price is hit; your keys stay yours and you can withdraw any time.
 - Slice splits a large order into smaller pieces to reduce price impact.
 - There's a guided Titan Pro tour for new users.
-- In this demo, prices are fixed demo values and the wallet is simulated.`;
+- In this demo, prices are fixed demo values and the wallet is simulated.
+
+TITAN DEVELOPERS PORTAL (portal.api.titan.exchange & developer.titan.exchange):
+- Self-serve REST access to Titan's Argos and DART swap routing engine.
+- Sign in at developer.titan.exchange to create an API key scoped to your organization.
+- Base URL: https://portal.api.titan.exchange (automatically routes requests to the nearest region).
+- Pass your API key in the x-api-key header on every request.
+- Response format: MessagePack by default; pass 'Accept: application/json' to receive standard JSON with base58 addresses and base64 instruction data.
+- Four REST endpoints (all GET):
+  1. /api/v1/quote/swap: Quoted routes with executable instructions.
+  2. /api/v1/info: Protocol version and parameter bounds.
+  3. /api/v1/venues: Available venue labels for routing filters.
+  4. /api/v1/providers: Active quote providers.
+- Tier plans:
+  * Sandbox: $0, 1 req/sec (testing & prototyping).
+  * Build: $25/mo, 10 req/sec (first integration).
+  * Scale: $100/mo, 50 req/sec (production).
+  * Growth: $500/mo, 150 req/sec (high-volume production).
+  * Enterprise: Custom limits, Titan Direct WebSocket streaming, SLAs and dedicated support.
+- Quote parsing: 'quotes' in response is an object keyed by provider ID, not an array. Iterate with Object.entries(quotes). Select 'metadata.ExpectedWinner' rather than sorting by outAmount.
+- Portal vs Distributor: Portal uses self-serve x-api-key at portal.api.titan.exchange with REST. Distributors (Triton/QuickNode) use Bearer JWT. Credentials are NOT interchangeable.`;

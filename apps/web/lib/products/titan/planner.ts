@@ -11,7 +11,7 @@ export interface TitanPlanParams {
   baseBps?: number;
 }
 
-export type TitanGoal = "swap" | "limit_order" | "adjust_slippage" | "tour" | "learn_dart";
+export type TitanGoal = "swap" | "limit_order" | "adjust_slippage" | "tour" | "learn_dart" | "learn_developer_portal";
 
 export function planTitanGoal(goal: TitanGoal, params: TitanPlanParams = {}): Workflow {
   switch (goal) {
@@ -235,6 +235,44 @@ export function planTitanGoal(goal: TitanGoal, params: TitanPlanParams = {}): Wo
           {
             type: "celebrate",
             say: "Together, Argos and DART ensure you get the absolute best execution across all Solana liquidity.",
+          },
+        ],
+      };
+    }
+
+    case "learn_developer_portal": {
+      return {
+        id: "titan_learn_developer_portal",
+        title: "Explore Titan Developers Portal",
+        steps: [
+          {
+            type: "navigate_to_page",
+            page: "titan_dev_portal",
+            say: "Welcome to the Titan Developers Portal! Here you can get self-serve REST access to Titan's swap routing.",
+          },
+          {
+            type: "point",
+            target: "titan-docs-reading-pane" as any,
+            say: "Step 1: Sign in at developer.titan.exchange to create an API key scoped to your organization.",
+          },
+          {
+            type: "point",
+            target: "titan-docs-reading-pane" as any,
+            say: "Base URL is portal.api.titan.exchange. Include your key in the 'x-api-key' header on every request.",
+          },
+          {
+            type: "point",
+            target: "titan-docs-reading-pane" as any,
+            say: "Four GET endpoints are available: quote/swap, info, venues, and providers. Set 'Accept: application/json' for JSON.",
+          },
+          {
+            type: "point",
+            target: "titan-docs-reading-pane" as any,
+            say: "Tier plans start at free Sandbox ($0, 1 req/sec) for prototyping, up to Build ($25/mo), Scale, Growth, and Enterprise.",
+          },
+          {
+            type: "celebrate",
+            say: "You're all set to integrate Titan Gateway! Let me know if you need curl or TypeScript code samples.",
           },
         ],
       };

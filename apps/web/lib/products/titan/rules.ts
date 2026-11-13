@@ -79,5 +79,13 @@ export function matchTitanRules(utterance: string): TitanRuleMatch | null {
     };
   }
 
+  // Developers Portal & API
+  if (/\b(?:developer portal|dev portal|developers portal|api key|titan api|build on titan|api docs|api endpoints|gateway api|rest api)\b/i.test(norm)) {
+    return {
+      speech: "Titan's Developers Portal at developer.titan.exchange gives self-serve REST access to the Gateway swap routing engine with 'x-api-key'. Let me show you the developer documentation!",
+      workflow: planTitanGoal("learn_developer_portal"),
+    };
+  }
+
   return null;
 }

@@ -46,6 +46,11 @@ export const TITAN_DOCS = {
       summary:
         "Slippage is the maximum price discrepancy tolerated before the transaction reverts. Base tokens typically default to 0.5% (50 bps), while volatile or memecoins may require 1–3%.",
     },
+    developersPortal: {
+      name: "Titan Developers Portal & Gateway API",
+      summary:
+        "Self-serve REST access to Titan's Argos and DART swap routing engine at https://portal.api.titan.exchange. Keys are created at developer.titan.exchange and sent in the x-api-key header. Tier plans from free Sandbox ($0, 1 req/s) to Enterprise. Four endpoints: quote/swap, info, venues, and providers.",
+    },
   },
   errorDiagnoses: {
     "slippage-exceeded": {

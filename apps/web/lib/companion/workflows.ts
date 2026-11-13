@@ -21,6 +21,7 @@ export const WORKFLOW_IDS = [
   "titan_swap",
   "titan_limit",
   "titan_tour",
+  "titan_dev_portal",
   "umbra_register",
   "umbra_deposit",
   "umbra_private_send",
@@ -215,6 +216,9 @@ export function buildWorkflow(id: WorkflowId, params: WorkflowParams = {}, pageS
 
     case "titan_tour":
       return planTitanGoal("tour");
+
+    case "titan_dev_portal":
+      return planTitanGoal("learn_developer_portal");
 
     case "titan_limit":
       return planTitanGoal("limit_order", {

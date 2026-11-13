@@ -15,6 +15,9 @@ export const FAQ_TOPICS = [
   "slippage",
   "limit_orders",
   "private_swaps",
+  "developer_portal",
+  "api_endpoints",
+  "api_plans",
 ] as const;
 export type FaqTopic = (typeof FAQ_TOPICS)[number];
 
@@ -92,11 +95,32 @@ export const TITAN_FAQ: Record<FaqTopic, FaqEntry> = {
       "Private swaps go through a one-time Vanish wallet and signer. SOL must be one side of the trade, you should keep about 0.012 SOL in your wallet, and the fee is 0.25 percent.",
     match: /\b(private swap|private swaps|vanish|privacy|private)\b/i,
   },
+  developer_portal: {
+    question: "How do I use the Titan Developers Portal and get an API key?",
+    answer:
+      "Go to developer.titan.exchange to create an API key scoped to your organization. Send your key in the x-api-key header on every request to portal.api.titan.exchange. Add 'Accept: application/json' if you want JSON responses instead of default MessagePack.",
+    match: /\b(developer(s)? portal|dev portal|api key|create (an )?api key|how (do i|to) (use|get) (the )?api)\b/i,
+  },
+  api_endpoints: {
+    question: "What endpoints are on the Titan Gateway API?",
+    answer:
+      "Four GET endpoints are available at portal.api.titan.exchange: /api/v1/quote/swap for quoted routes and executable instructions, /api/v1/info for protocol parameters, /api/v1/venues for venue filters, and /api/v1/providers for active quote providers.",
+    match: /\b(api endpoint(s)?|gateway endpoint(s)?|quote\/swap|what (endpoints|apis) (are available|does titan have))\b/i,
+  },
+  api_plans: {
+    question: "What plans and rate limits does the Developers Portal have?",
+    answer:
+      "Plans start with free Sandbox at $0 for 1 request per second for testing. Build is $25 per month for 10 requests per second, Scale is $100 for 50 requests per second, Growth is $500 for 150 requests per second, and Enterprise has custom limits and WebSocket streaming.",
+    match: /\b((?:api|portal)?\s*(?:pricing|rate limit|tiers?|cost)|(?:api|portal)\s*plans?|pricing plan(s)?|sandbox plan)\b/i,
+  },
 };
 
 /** The best-matching topic for a free-text question, or null. Specific topics are listed before broad ones. */
 export function matchFaqTopic(text: string): FaqTopic | null {
   const order: FaqTopic[] = [
+    "api_endpoints",
+    "api_plans",
+    "developer_portal",
     "different",
     "fewer_tokens",
     "swap_failed",

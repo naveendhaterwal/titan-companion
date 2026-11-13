@@ -73,6 +73,9 @@ describe("titan-companion-mcp", () => {
       ["what is slippage", "slippage"],
       ["how do limit orders work", "limit_orders"],
       ["I'm new, how do I get started", "getting_started"],
+      ["how do I use the developer portal to get an API key", "developer_portal"],
+      ["what api endpoints are on gateway", "api_endpoints"],
+      ["what are the developer portal pricing plans", "api_plans"],
     ];
     for (const [q, topic] of cases) expect(matchFaqTopic(q), q).toBe(topic);
     expect(matchFaqTopic("tell me a joke")).toBeNull();

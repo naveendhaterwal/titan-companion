@@ -35,6 +35,7 @@ export const PAGES = {
   titan_rewards: { path: "/titan/rewards", title: "Titan Rewards & Prime", summary: "Titan Prime zero-fee status, volume points leaderboard, and referral fee rebate rewards." },
   titan_learn: { path: "/titan/learn", title: "Titan Concepts & Learn", summary: "Educational breakdown of DART routing, Argos arbitrage protection, Prime mode, and MEV sandwich protection." },
   titan_docs: { path: "/titan/docs", title: "Titan Documentation", summary: "Official Titan GitBook clone with Argos routing, DART architecture, Prime tier, limit orders, and TypeScript SDK docs." },
+  titan_dev_portal: { path: "/titan/docs/developer-doc/developers-portal/introduction", title: "Titan Developers Portal", summary: "Self-serve REST access to Titan Gateway swap routing, base URL portal.api.titan.exchange, API keys, and tiered plans." },
   // Umbra Privacy / Nimbus routes
   umbra_home: { path: "/umbra", title: "Umbra", summary: "The Privacy Layer for your Money: hold, send, swap and earn privately on Solana; compliance, Nimbus SDK and FAQs." },
   umbra_app: { path: "/umbra/app", title: "Umbra App", summary: "The Umbra web app: create an account, then deposit, send, swap and withdraw from a private balance (simulated wallet)." },
@@ -424,6 +425,7 @@ const PREFIXES: [string, PageId][] = [
   ["/stablecoins/", "stablecoin"],
   ["/assets/", "assets"],
   ["/case-studies/", "caseStudies"],
+  ["/titan/docs/developer-doc/developers-portal", "titan_dev_portal"],
   ["/titan/docs", "titan_docs"],
   ["/titan/rewards/", "titan_rewards"],
   ["/titan/spot", "titan_spot"],

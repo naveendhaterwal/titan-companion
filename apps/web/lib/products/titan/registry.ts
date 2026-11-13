@@ -25,6 +25,12 @@ export const TITAN_PAGES = {
     summary:
       "Official Titan GitBook documentation clone with Argos algorithm, DART routing, and TypeScript SDK.",
   },
+  titan_dev_portal: {
+    path: "/titan/docs/developer-doc/developers-portal/introduction",
+    title: "Titan Developers Portal",
+    summary:
+      "Self-serve REST access to Titan Gateway swap routing, base URL portal.api.titan.exchange, API keys, and tiered plans.",
+  },
 } as const;
 
 export type TitanPageId = keyof typeof TITAN_PAGES;
@@ -58,6 +64,12 @@ export const TITAN_ELEMENTS: Record<string, TitanElementSpec> = {
     kind: "nav",
     label: "Learn & Concepts",
     description: "Explore how Titan's Argos and DART routing work under the hood.",
+  },
+  "titan-nav-developer-portal": {
+    page: "global",
+    kind: "nav",
+    label: "Developer portal",
+    description: "Navigate to the Titan Developers Portal introduction documentation.",
   },
   "titan-wallet-badge": {
     page: "global",

@@ -86,5 +86,19 @@ describe("Titan Voice & Fast Rules", () => {
     expect(TITAN_PAGES.titan_swap).toBeDefined();
     expect(TITAN_PAGES.titan_docs).toBeDefined();
     expect(TITAN_PAGES.titan_docs.path).toBe("/titan/docs");
+    expect(TITAN_PAGES.titan_dev_portal).toBeDefined();
+    expect(TITAN_PAGES.titan_dev_portal.path).toBe("/titan/docs/developer-doc/developers-portal/introduction");
+  });
+
+  it("plans learn_developer_portal workflow safely and matches voice rules", () => {
+    const wf = planTitanGoal("learn_developer_portal");
+    expect(wf.id).toBe("titan_learn_developer_portal");
+    expect((wf.steps[0] as any)?.page).toBe("titan_dev_portal");
+    expect(auditWorkflow(wf)).toEqual([]);
+
+    const match = matchTitanRules("how do I access the developer portal?");
+    expect(match).not.toBeNull();
+    expect(match?.workflow?.id).toBe("titan_learn_developer_portal");
+    expect(match?.speech).toContain("developer.titan.exchange");
   });
 });

@@ -323,6 +323,58 @@ fn optimize_route(in_amount: u64, pools: &[Pool]) -> Vec<SplitAllocation> {
   },
 
   // ================= DEVELOPERS & API =================
+  "developers-portal": {
+    id: "developers-portal",
+    title: "Developers Portal & REST API",
+    category: "Developers & API",
+    headings: [
+      { id: "overview", title: "Self-Serve REST Gateway" },
+      { id: "quickstart", title: "Quickstart & API Keys" },
+      { id: "plans", title: "Tier Plans & Rate Limits" },
+      { id: "endpoints", title: "Gateway Endpoints" },
+      { id: "wire-formats", title: "JSON & MessagePack Encoding" },
+      { id: "quote-structure", title: "Reading Quote Responses" },
+      { id: "portal-vs-distributor", title: "Portal vs Distributor Access" },
+    ],
+    summary: "Self-serve access to Titan's swap routing over REST. Generate API keys at developer.titan.exchange, pass via x-api-key, and query portal.api.titan.exchange.",
+    suggestedQuestions: [
+      "How do I get a Titan API key?",
+      "What endpoints are available on portal.api.titan.exchange?",
+      "What plans and rate limits does the Developers Portal offer?",
+      "How do I get JSON responses instead of MessagePack from the API?",
+      "How do I read a quote response in the Titan API?",
+      "What is the difference between Developers Portal and Distributor access?",
+    ],
+    content: {
+      overview: "The Developers Portal provides self-serve access to Titan's swap routing over REST at https://portal.api.titan.exchange. Keys are created at developer.titan.exchange and scoped to your organization. Routes come from the exact same Argos routing engine as Titan Direct and distributor integrations.",
+      keyPoints: [
+        "Base URL: https://portal.api.titan.exchange (globally routed to nearest region).",
+        "Authentication: Pass your key in the x-api-key header on every request.",
+        "Response Format: MessagePack by default; send 'Accept: application/json' for base58/base64 JSON.",
+        "Endpoints: /api/v1/quote/swap (routes & instructions), /api/v1/info (protocol version), /api/v1/venues (routing venue filters), /api/v1/providers (active quoting providers).",
+        "Plans: Sandbox ($0, 1 req/s, testing), Build ($25/mo, 10 req/s), Scale ($100/mo, 50 req/s), Growth ($500/mo, 150 req/s), and Enterprise (Custom limits & SLAs).",
+        "Quote Structure: quotes is an object keyed by provider ID (iterate with Object.entries(quotes)); select metadata.ExpectedWinner rather than sorting by outAmount.",
+        "Credentials Non-Interchangeable: A distributor JWT cannot be used on portal.api.titan.exchange, and a Portal key cannot be used on a distributor endpoint.",
+      ],
+      codeExample: {
+        language: "typescript",
+        code: `// Query Titan Gateway info endpoint with API key and JSON accept header
+const res = await fetch('https://portal.api.titan.exchange/api/v1/info', {
+  headers: {
+    'x-api-key': process.env.TITAN_API_KEY!,
+    Accept: 'application/json',
+  },
+});
+const info = await res.json();
+console.log('Titan protocol info:', info);`,
+      },
+      callout: {
+        type: "tip",
+        text: "The free Sandbox tier costs $0 and provides 1 request per second for rapid prototyping and testing without credit card entry.",
+      },
+    },
+  },
+
   "api-overview": {
     id: "api-overview",
     title: "Titan Prime REST API",
