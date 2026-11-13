@@ -3,12 +3,19 @@ import { expect, test, type Page } from "@playwright/test";
 const el = (page: Page, id: string) => page.locator(`[data-companion="${id}"]`);
 
 async function connectDemoWallet(page: Page) {
-  const btn = page.getByRole("button", { name: "Connect Wallet" }).first();
-  if (await btn.isVisible({ timeout: 1500 }).catch(() => false)) {
-    await btn.click();
-    await page.getByRole("button", { name: /Phantom/i }).click();
-    await page.keyboard.press("Escape");
-    await page.waitForTimeout(300);
+  const btn = el(page, "titan-connect-wallet").or(page.getByRole("button", { name: "Connect Wallet" })).first();
+  if (await btn.isVisible({ timeout: 2500 }).catch(() => false)) {
+    for (let i = 0; i < 3; i++) {
+      await btn.click();
+      const phantom = page.getByRole("button", { name: /Phantom/i });
+      if (await phantom.isVisible({ timeout: 1500 }).catch(() => false)) {
+        await phantom.click();
+        await page.keyboard.press("Escape").catch(() => {});
+        await page.waitForTimeout(300);
+        return;
+      }
+      await page.waitForTimeout(400);
+    }
   }
 }
 

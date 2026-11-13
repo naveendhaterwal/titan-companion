@@ -200,7 +200,7 @@ export class ServerTextToSpeech implements TextToSpeech {
     return this.abort !== null || this.fallback.speaking;
   }
 
-  async speak(text: string, hooks: { onBoundary?: () => void } = {}): Promise<void> {
+  async speak(text: string, hooks: { onStart?: () => void; onBoundary?: () => void } = {}): Promise<void> {
     this.cancel();
     if (this.muted) {
       this.fallback.muted = true;
@@ -231,7 +231,7 @@ export class ServerTextToSpeech implements TextToSpeech {
         if (abort.signal.aborted) return;
         if (i + 1 < parts.length) next = render(parts[i + 1]!);
         hooks.onBoundary?.();
-        await this.play(blob);
+        await this.play(blob, i === 0 ? hooks.onStart : undefined);
         if (abort.signal.aborted) return;
       }
     } catch (e) {
@@ -244,11 +244,20 @@ export class ServerTextToSpeech implements TextToSpeech {
     }
   }
 
-  private play(blob: Blob): Promise<void> {
+  private play(blob: Blob, onPlay?: () => void): Promise<void> {
     const url = URL.createObjectURL(blob);
     return new Promise<void>((resolve) => {
       const audio = new Audio(url);
+      let started = false;
+      const triggerStart = () => {
+        if (!started) {
+          started = true;
+          onPlay?.();
+        }
+      };
+      audio.onplay = triggerStart;
       const done = () => {
+        triggerStart();
         URL.revokeObjectURL(url);
         if (this.resolveCurrent === stop) this.resolveCurrent = null;
         resolve();

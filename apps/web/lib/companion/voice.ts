@@ -19,7 +19,7 @@ export interface SpeechToText {
 export interface TextToSpeech {
   readonly supported: boolean;
   /** Resolves when speech finishes or is cancelled. */
-  speak(text: string, hooks?: { onBoundary?: () => void }): Promise<void>;
+  speak(text: string, hooks?: { onStart?: () => void; onBoundary?: () => void }): Promise<void>;
   cancel(): void;
   readonly speaking: boolean;
 }
@@ -155,12 +155,13 @@ export class BrowserTextToSpeech implements TextToSpeech {
     return voices.find((v) => v.lang.startsWith("en") && v.localService) ?? voices.find((v) => v.lang.startsWith("en"));
   }
 
-  speak(text: string, hooks: { onBoundary?: () => void } = {}): Promise<void> {
+  speak(text: string, hooks: { onStart?: () => void; onBoundary?: () => void } = {}): Promise<void> {
     this.cancel();
     // Muted, unsupported, or a browser with no voices installed (embedded previews), where speak()
     // would stay silent and never end: still "take time", so captions stay readable and pacing holds.
     const voiceless = this.supported && window.speechSynthesis.getVoices().length === 0 && this.voicesChecked;
     if (!this.supported || this.muted || voiceless) {
+      hooks.onStart?.();
       return new Promise((resolve) => {
         const ms = Math.min(9_000, 900 + text.split(/\s+/).length * 230);
         const timer = setTimeout(resolve, ms);
@@ -176,6 +177,7 @@ export class BrowserTextToSpeech implements TextToSpeech {
       if (voice) u.voice = voice;
       u.rate = 1.04;
       u.pitch = 1.08;
+      u.onstart = () => hooks.onStart?.();
       u.onboundary = () => hooks.onBoundary?.();
       const done = () => {
         if (this.current === u) this.current = null;

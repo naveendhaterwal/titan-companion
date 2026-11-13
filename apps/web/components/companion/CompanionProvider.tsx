@@ -175,12 +175,32 @@ export function CompanionProvider({ children }: { children: ReactNode }) {
   const speak = useCallback(async (text: string, opts: { log?: boolean; state?: PetState } = {}) => {
     lastSpokenRef.current = text;
     speakingTextRef.current = text;
-    setBubble(text);
     if (opts.log !== false) addMessage("assistant", text);
     setPetState("speaking");
-    await tts.current?.speak(text);
-    speakingTextRef.current = null;
-    setPetState((s) => (s === "speaking" ? (opts.state ?? "idle") : s));
+
+    let started = false;
+    const triggerStart = () => {
+      if (started) return;
+      started = true;
+      setBubble(text);
+    };
+
+    // If audio engine takes longer than 350ms, display caption so UI stays responsive
+    const fallbackTimer = setTimeout(triggerStart, 350);
+
+    try {
+      await tts.current?.speak(text, {
+        onStart: () => {
+          clearTimeout(fallbackTimer);
+          triggerStart();
+        },
+      });
+    } finally {
+      clearTimeout(fallbackTimer);
+      triggerStart();
+      speakingTextRef.current = null;
+      setPetState((s) => (s === "speaking" ? (opts.state ?? "idle") : s));
+    }
   }, [addMessage]);
 
   const stopSpeaking = useCallback(() => {

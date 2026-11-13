@@ -513,20 +513,23 @@ export function PetLayer() {
 }
 
 /**
- * Words fade in at roughly speaking pace, so the caption moves with the voice. The full text is in
- * the DOM from the first frame (screen readers and tests see the whole sentence); only opacity
- * animates. Long lines are compressed so the reveal never lags far behind the audio.
+ * Words fade in at roughly speaking pace (~240ms per word, matching typical 150 WPM voice pace),
+ * so words appear one by one as they are spoken rather than displaying a whole ghost paragraph.
+ * The full text is present in the DOM for screen readers and test locators.
  */
 function BubbleText({ text }: { text: string }) {
   const words = text.split(/(\s+)/);
-  const wordCount = words.filter((w) => w.trim()).length;
-  const step = Math.min(0.2, 3 / Math.max(1, wordCount));
   let i = 0;
   return (
     <span key={text}>
       {words.map((w, k) =>
         w.trim() ? (
-          <motion.span key={k} initial={{ opacity: 0.12 }} animate={{ opacity: 1 }} transition={{ duration: 0.25, delay: i++ * step }}>
+          <motion.span
+            key={k}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ duration: 0.18, delay: i++ * 0.24 }}
+          >
             {w}
           </motion.span>
         ) : (

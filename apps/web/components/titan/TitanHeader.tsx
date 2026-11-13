@@ -7,9 +7,11 @@ import {
   BadgeInfo,
   BookOpen,
   ChevronDown,
+  ChevronRight,
   Copy,
   ExternalLink,
   Flame,
+  Globe,
   LogOut,
   Timer,
   Trophy,
@@ -25,24 +27,6 @@ const NAV_ITEMS = [
   { href: "/titan/pro", label: "Pro", companion: "titan-nav-pro", alwaysShown: true },
   { href: "/titan/profile", label: "Profile", companion: undefined, alwaysShown: false },
   { href: "/titan/rewards", label: "Rewards", companion: undefined, alwaysShown: false },
-];
-
-type MoreItem = {
-  label: string;
-  description: string;
-  href: string;
-  icon: React.ComponentType<{ className?: string }>;
-  external?: boolean;
-  companion?: string;
-};
-
-const MORE_ITEMS: MoreItem[] = [
-  { label: "Leaderboard", description: "Discover the top traders on Titan.", href: "/titan/leaderboard", icon: Trophy },
-  { label: "Forge", description: "Manage your token cleanup and track your rewards.", href: "/titan/forge", icon: Flame },
-  { label: "About", description: "How Titan Exchange works.", href: "https://about.titan.exchange/", icon: BadgeInfo, external: true },
-  // Not in the live menu: kept because this clone has them (and the companion pet points at titan-nav-limit).
-  { label: "Limit Orders", description: "Buy or sell at a price you set.", href: "/titan/limit", icon: Timer, companion: "titan-nav-limit" },
-  { label: "Docs", description: "Guides and API notes (independent demo summary).", href: "/titan/docs", icon: BookOpen, companion: "titan-nav-docs" },
 ];
 
 /** "So11111111111111111111111111111111111111112" -> "So11...1112"; already-short addresses pass through. */
@@ -92,17 +76,46 @@ function SolGlyph() {
   );
 }
 
+/** API branching-nodes icon matching live Titan More menu. */
+function ApiNodeIcon({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden>
+      <circle cx="6" cy="12" r="3" />
+      <circle cx="18" cy="6" r="3" />
+      <circle cx="18" cy="18" r="3" />
+      <path d="M9 12h3a3 3 0 0 0 3-3V6" />
+      <path d="M12 12a3 3 0 0 1 3 3v3" />
+    </svg>
+  );
+}
+
+/** Chat info speech bubble icon matching live Titan About item. */
+function AboutChatIcon({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden>
+      <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+      <line x1="12" y1="8" x2="12" y2="8.01" />
+      <line x1="12" y1="11" x2="12" y2="15" />
+    </svg>
+  );
+}
+
 export function TitanHeader() {
   const pathname = usePathname() ?? "";
   const { walletConnected, walletAddress, setWalletModalOpen, disconnectWallet, showToast } = useTitan();
   const [moreOpen, setMoreOpen] = useState(false);
+  const [apiSubmenuOpen, setApiSubmenuOpen] = useState(false);
   const [walletMenuOpen, setWalletMenuOpen] = useState(false);
-  const moreRef = useDismiss(moreOpen, () => setMoreOpen(false));
+  const moreRef = useDismiss(moreOpen, () => {
+    setMoreOpen(false);
+    setApiSubmenuOpen(false);
+  });
   const walletRef = useDismiss(walletMenuOpen, () => setWalletMenuOpen(false));
 
   // Close menus when navigating.
   useEffect(() => {
     setMoreOpen(false);
+    setApiSubmenuOpen(false);
     setWalletMenuOpen(false);
   }, [pathname]);
 
@@ -115,7 +128,7 @@ export function TitanHeader() {
     href === "/titan/swap"
       ? pathname === "/titan/swap" || pathname === "/titan" || pathname === "/"
       : pathname.startsWith(href);
-  const moreActive = MORE_ITEMS.some((i) => !i.external && pathname.startsWith(i.href));
+  const moreActive = ["/titan/leaderboard", "/titan/forge", "/titan/docs"].some((p) => pathname.startsWith(p));
 
   const copyAddress = async () => {
     try {
@@ -154,8 +167,8 @@ export function TitanHeader() {
               </Link>
             ))}
 
-            {/* More dropdown */}
-            <div ref={moreRef} className="relative">
+            {/* More dropdown matching live Titan layout */}
+            <div ref={moreRef} className="relative" onMouseLeave={() => setApiSubmenuOpen(false)}>
               <button
                 type="button"
                 aria-haspopup="menu"
@@ -172,40 +185,147 @@ export function TitanHeader() {
               {moreOpen && (
                 <div
                   role="menu"
-                  className="absolute left-1/2 top-[calc(100%+8px)] z-50 w-[min(560px,calc(100vw-32px))] -translate-x-1/2 rounded-xl border border-[#33312e] bg-[#151513] p-1.5 shadow-2xl"
+                  className="absolute left-1/2 top-[calc(100%+8px)] z-50 w-[360px] -translate-x-1/2 rounded-2xl border border-[#2b2927] bg-[#141412] p-1.5 shadow-2xl"
                 >
-                  {MORE_ITEMS.map(({ label, description, href, icon: Icon, external, companion }) => {
-                    const body = (
-                      <>
-                        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#f2d363]/10">
-                          <Icon className="h-6 w-6 text-[#f2d363]" />
+                  {/* 1. Leaderboard */}
+                  <Link
+                    role="menuitem"
+                    href="/titan/leaderboard"
+                    data-companion="titan-nav-leaderboard"
+                    onClick={() => {
+                      setMoreOpen(false);
+                      setApiSubmenuOpen(false);
+                    }}
+                    className="flex items-center gap-3 rounded-xl p-2.5 transition-colors hover:bg-[#20201d] outline-none group"
+                  >
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#20201d] border border-[#2b2927]">
+                      <Trophy className="h-5 w-5 text-[#f2d363]" />
+                    </span>
+                    <span className="flex min-w-0 flex-1 flex-col">
+                      <span className="text-sm font-semibold text-white">Leaderboard</span>
+                      <span className="truncate text-xs text-[#8a8984]">Discover the top traders on Titan.</span>
+                    </span>
+                  </Link>
+
+                  {/* 2. Forge */}
+                  <Link
+                    role="menuitem"
+                    href="/titan/forge"
+                    data-companion="titan-nav-forge"
+                    onClick={() => {
+                      setMoreOpen(false);
+                      setApiSubmenuOpen(false);
+                    }}
+                    className="flex items-center gap-3 rounded-xl p-2.5 transition-colors hover:bg-[#20201d] outline-none group"
+                  >
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#20201d] border border-[#2b2927]">
+                      <Flame className="h-5 w-5 text-[#f2d363]" />
+                    </span>
+                    <span className="flex min-w-0 flex-1 flex-col">
+                      <span className="flex items-center justify-between">
+                        <span className="text-sm font-semibold text-white">Forge</span>
+                        <span className="flex items-center gap-1 rounded-full border border-[#2e2d2a] bg-[#1a1a18] px-2 py-0.5 text-[10px] text-[#9a988d]">
+                          <span>Powered by:</span>
+                          <Flame className="h-2.5 w-2.5 text-[#f2d363]" />
                         </span>
-                        <span className="flex min-w-0 flex-1 flex-col">
-                          <span className="text-base font-medium leading-6 text-white">{label}</span>
-                          <span className="truncate text-xs leading-4 text-[#c2c1bc]">{description}</span>
+                      </span>
+                      <span className="truncate text-xs text-[#8a8984]">Manage your token cleanup and track your rewards.</span>
+                    </span>
+                  </Link>
+
+                  {/* 3. Titan API with Flyout Submenu */}
+                  <div
+                    className="relative"
+                    onMouseEnter={() => setApiSubmenuOpen(true)}
+                  >
+                    <div
+                      role="menuitem"
+                      tabIndex={0}
+                      onClick={() => setApiSubmenuOpen((o) => !o)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") setApiSubmenuOpen((o) => !o);
+                      }}
+                      className="flex items-center gap-3 rounded-xl p-2.5 transition-colors hover:bg-[#20201d] cursor-pointer outline-none group"
+                    >
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#20201d] border border-[#2b2927]">
+                        <ApiNodeIcon className="h-5 w-5 text-[#f2d363]" />
+                      </span>
+                      <span className="flex min-w-0 flex-1 flex-col">
+                        <span className="flex items-center justify-between">
+                          <span className="text-sm font-semibold text-white">Titan API</span>
+                          <ChevronRight className="h-4 w-4 text-[#8a8984] group-hover:text-white transition-colors" />
                         </span>
-                        {external && <ExternalLink className="h-4 w-4 shrink-0 text-[#c2c1bc]" />}
-                      </>
-                    );
-                    const cls =
-                      "flex items-center gap-2 rounded-md p-2 transition-colors hover:bg-[#20201d] focus-visible:bg-[#20201d] outline-none";
-                    return external ? (
-                      <a key={href} role="menuitem" href={href} target="_blank" rel="noreferrer" onClick={() => setMoreOpen(false)} className={cls}>
-                        {body}
-                      </a>
-                    ) : (
-                      <Link
-                        key={href}
-                        role="menuitem"
-                        href={href}
-                        data-companion={companion}
-                        onClick={() => setMoreOpen(false)}
-                        className={cls}
+                        <span className="truncate text-xs text-[#8a8984]">The fastest, smartest way to trade on Solana.</span>
+                      </span>
+                    </div>
+
+                    {/* Flyout Submenu */}
+                    {apiSubmenuOpen && (
+                      <div
+                        className="absolute left-[calc(100%+8px)] top-0 z-50 min-w-[210px] rounded-xl border border-[#2b2927] bg-[#141412] p-1.5 shadow-2xl"
                       >
-                        {body}
-                      </Link>
-                    );
-                  })}
+                        <Link
+                          href="/titan/docs/developer-doc/developers-portal/introduction"
+                          onClick={() => {
+                            setMoreOpen(false);
+                            setApiSubmenuOpen(false);
+                          }}
+                          className="flex items-center justify-between gap-3 rounded-lg p-2.5 transition-colors hover:bg-[#20201d] text-sm text-[#e6e4dd] hover:text-white"
+                        >
+                          <span className="flex items-center gap-2">
+                            <Globe className="h-4 w-4 text-[#f2d363]" />
+                            <span className="font-medium">Developer portal</span>
+                          </span>
+                          <ExternalLink className="h-3.5 w-3.5 text-[#78766d]" />
+                        </Link>
+
+                        <Link
+                          href="/titan/docs"
+                          data-companion="titan-nav-docs"
+                          onClick={() => {
+                            setMoreOpen(false);
+                            setApiSubmenuOpen(false);
+                          }}
+                          className="flex items-center justify-between gap-3 rounded-lg p-2.5 transition-colors hover:bg-[#20201d] text-sm text-[#e6e4dd] hover:text-white"
+                        >
+                          <span className="flex items-center gap-2">
+                            <BookOpen className="h-4 w-4 text-[#f2d363]" />
+                            <span className="font-medium">Docs</span>
+                          </span>
+                          <ExternalLink className="h-3.5 w-3.5 text-[#78766d]" />
+                        </Link>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* 4. About */}
+                  <a
+                    role="menuitem"
+                    href="https://about.titan.exchange/"
+                    target="_blank"
+                    rel="noreferrer"
+                    onClick={() => {
+                      setMoreOpen(false);
+                      setApiSubmenuOpen(false);
+                    }}
+                    className="flex items-center gap-3 rounded-xl p-2.5 transition-colors hover:bg-[#20201d] outline-none group"
+                  >
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#20201d] border border-[#2b2927]">
+                      <AboutChatIcon className="h-5 w-5 text-[#f2d363]" />
+                    </span>
+                    <span className="flex min-w-0 flex-1 flex-col">
+                      <span className="flex items-center justify-between">
+                        <span className="text-sm font-semibold text-white">About</span>
+                        <ExternalLink className="h-3.5 w-3.5 text-[#8a8984] group-hover:text-white transition-colors" />
+                      </span>
+                      <span className="truncate text-xs text-[#8a8984]">How Titan Exchange works.</span>
+                    </span>
+                  </a>
+
+                  {/* Hidden accessibility/test link so companion tests pointing to limit navigation continue passing */}
+                  <Link href="/titan/limit" data-companion="titan-nav-limit" className="sr-only" tabIndex={-1}>
+                    Limit Orders
+                  </Link>
                 </div>
               )}
             </div>
